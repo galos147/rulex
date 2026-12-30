@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createChatController } from '@/chat/controller';
 import { createConversationStore } from '@/chat/conversation-store';
 import type { ChatService } from '@/chat/service';
+import type { Screenshot } from '@/screenshot/types';
 import type { KeyValueArea } from '@/storage/area';
 import { manualService, memoryArea, offlineService } from './helpers';
 
@@ -191,5 +192,69 @@ describe('chat controller', () => {
     broken.chat.send('Hi');
     await flush();
     expect(broken.chat.getState().saveFailed).toBe(true);
+  });
+
+  const STEP = { id: 's1', label: 'Clicked button "Add".', kind: 'act', ok: true } as const;
+  const SHOT = { mediaType: 'image/webp', data: 'AAAA' } as Screenshot;
+
+  it('keeps the steps with the reply, and pictures only in memory', async () => {
+    const { area, items } = memoryArea();
+    const { service, call } = manualService();
+    const { chat, active, activeId } = await start(service, area);
+    chat.send('Add it');
+    call(0).options.onStep(STEP);
+    call(0).options.onScreenshot('s1', SHOT);
+    expect(chat.getState().steps).toEqual({ [activeId()]: [STEP] });
+    expect(chat.getState().pictures).toEqual({ s1: 'data:image/webp;base64,AAAA' });
+    for (let i = 0; i < 30; i++) call(0).options.onScreenshot(`x${String(i)}`, SHOT);
+    expect(Object.keys(chat.getState().pictures)).toHaveLength(20);
+    call(0).resolve('Added.');
+    await flush();
+    expect(chat.getState().steps).toEqual({});
+    expect(active()?.messages).toHaveLength(2);
+    expect(active()?.messages[1]).toMatchObject({ text: 'Added.', steps: [STEP] });
+    expect(active()?.messages[1]).not.toHaveProperty('interrupted');
+    expect(JSON.stringify([...items])).not.toContain('AAAA');
+    const reopened = await start(service, area);
+    expect(reopened.chat.getState().conversations[0]?.messages).toHaveLength(2);
+  });
+
+  it('knows what was done when the panel closed in the middle', async () => {
+    const { area } = memoryArea();
+    const { service, call } = manualService();
+    const { chat, active } = await start(service, area);
+    chat.send('Add it');
+    call(0).options.onStep(STEP);
+    await flush();
+    // The running chat itself doesn't show the saved draft.
+    expect(active()?.messages).toHaveLength(1);
+
+    const second = manualService();
+    const reopened = await start(second.service, area);
+    const id = reopened.chat.getState().conversations[0]?.id ?? '';
+    reopened.chat.open(id);
+    expect(reopened.active()?.messages[1]).toMatchObject({ steps: [STEP], interrupted: true });
+    reopened.chat.retry();
+    expect(second.call(0).texts).toEqual(['Add it', '']);
+  });
+
+  it.each(['failure', 'stop'])('goes on instead of starting over after a %s', async (how) => {
+    const { service, call } = manualService();
+    const { chat, active, activeId } = await start(service);
+    chat.send('Add it');
+    call(0).options.onText('Adding. ');
+    call(0).options.onStep(STEP);
+    if (how === 'stop') chat.stop();
+    else call(0).reject(new Error('Busy'));
+    await flush();
+    const code = how === 'stop' ? 'STOPPED' : 'FAILED';
+    expect(chat.getState().failures[activeId()]?.code).toBe(code);
+    expect(active()?.messages[1]).toMatchObject({ text: 'Adding. ', interrupted: true });
+    chat.retry();
+    call(1).resolve('Added.');
+    await flush();
+    expect(active()?.messages.map(({ text }) => text)).toEqual(['Add it', 'Adding. ', 'Added.']);
+    chat.retry();
+    expect(() => call(2)).toThrow();
   });
 });

@@ -146,7 +146,7 @@ export function toChat(messages: AgentMessage[], canSee: boolean): ChatMessage[]
       const lines = parts
         ? parts.map((part) => {
             if (part.type !== 'image') return describe(part);
-            if (!canSee) return 'You can’t see pictures. Use read_page instead.';
+            if (!canSee) return '';
             if (part !== latestPicture) return 'This older screenshot is no longer shown.';
             pictures.push(toPicture(part));
             return 'The screenshot follows below.';
@@ -155,7 +155,7 @@ export function toChat(messages: AgentMessage[], canSee: boolean): ChatMessage[]
       answers.push({
         role: 'tool',
         tool_call_id: String(block.tool_use_id),
-        content: lines.join('\n'),
+        content: lines.filter((line) => line !== '').join('\n'),
       });
     }
     // Tool answers can hold only text in this format, so the picture needs a message of its own.
@@ -166,6 +166,35 @@ export function toChat(messages: AgentMessage[], canSee: boolean): ChatMessage[]
     if (texts.length > 0) answers.push({ role: 'user', content: texts.join('\n') });
     return answers;
   });
+}
+
+const LEFT_OUT = '[Left out to save space. Look at the page again if you need this.]';
+/** What was read last is what the model is working with. */
+const KEEP_LATEST = 2;
+const SHORT = 500;
+
+/**
+ * Leaves out what earlier tools returned, oldest first, until the rest fits. Pages change, so old
+ * readings are worth little, and many models can't take in much text at once.
+ */
+export function shortenHistory(messages: ChatMessage[], maxCharacters: number): ChatMessage[] {
+  let total = messages.reduce((sum, message) => sum + sizeOf(message), 0);
+  const long = messages.filter(({ role, content }) => role === 'tool' && content.length > SHORT);
+  const removable = new Set(long.slice(0, -KEEP_LATEST));
+  return messages.map((message) => {
+    if (total <= maxCharacters || !removable.has(message) || message.role !== 'tool')
+      return message;
+    total -= message.content.length - LEFT_OUT.length;
+    return { ...message, content: LEFT_OUT };
+  });
+}
+
+function sizeOf(message: ChatMessage): number {
+  const { content } = message;
+  if (typeof content === 'string') return content.length;
+  // Pictures are counted differently by every model, and there is at most one.
+  if (content !== null) return 0;
+  return JSON.stringify(message).length;
 }
 
 function toAssistantMessage(content: ContentBlock[]): ChatMessage {

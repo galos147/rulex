@@ -14,6 +14,11 @@ export function failed(message: string): ReplyError {
   return { type: 'error', code: 'failed', message };
 }
 
+/** For problems that usually pass by themselves. */
+export function busy(message: string, retryAfter = 0): ReplyError {
+  return { ...failed(message), retryAfter: Math.max(retryAfter, 0) };
+}
+
 export function notConnected(message: string): ReplyError {
   return { type: 'error', code: 'not_connected', message };
 }

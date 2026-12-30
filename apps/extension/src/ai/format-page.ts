@@ -8,11 +8,6 @@ export type PageFilter = 'visible' | 'interactive' | 'all';
 /** Lists the page for Claude, one item per line. Page text is quoted, so it can't imitate the list. */
 export function formatPage(page: PageSnapshot, filter: PageFilter): string {
   const { viewport } = page;
-  const shown = page.nodes.filter(
-    (node) =>
-      (filter === 'all' || node.inViewport) &&
-      (filter !== 'interactive' || node.kind === 'control'),
-  );
   const offScreen = page.nodes.filter((node) => !node.inViewport).length;
 
   const notes = [
@@ -24,7 +19,18 @@ export function formatPage(page: PageSnapshot, filter: PageFilter): string {
     );
   }
   if (page.truncated) notes.push('The page is very large, so part of it is missing.');
-  return limit([...notes, '', ...shown.map(formatNode)].join('\n'));
+  return limit([...notes, '', ...listPage(page, filter)].join('\n'));
+}
+
+/** One line for each item. The same item gives the same line in every reading. */
+export function listPage(page: PageSnapshot, filter: PageFilter): string[] {
+  return page.nodes
+    .filter(
+      (node) =>
+        (filter === 'all' || node.inViewport) &&
+        (filter !== 'interactive' || node.kind === 'control'),
+    )
+    .map(formatNode);
 }
 
 /** Plain text of the whole page, for reading rather than operating it. */

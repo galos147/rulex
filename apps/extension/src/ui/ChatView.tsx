@@ -29,15 +29,20 @@ export function ChatView(props: ChatViewProps) {
   const conversation = state.conversations.find((c) => c.id === activeId);
   const reply = activeId === null ? undefined : state.replies[activeId];
   const activity = activeId === null ? undefined : state.activities[activeId];
+  const steps = activeId === null ? undefined : state.steps[activeId];
   const question = activeId === null ? undefined : state.questions[activeId];
   const busy = reply !== undefined;
 
   // A chat can end on an unanswered message, for example when the panel closed mid-reply.
-  const unanswered = !busy && conversation?.messages.at(-1)?.role === 'user';
+  const last = conversation?.messages.at(-1);
+  const interrupted = last?.interrupted === true;
+  const unanswered = !busy && conversation && (last?.role === 'user' || interrupted);
   const failure: ChatFailure | undefined = unanswered
     ? (state.failures[conversation.id] ?? {
         code: 'NO_REPLY',
-        message: 'This message hasn’t been answered.',
+        message: interrupted
+          ? 'RULEX didn’t finish this. Check the page before you go on.'
+          : 'This message hasn’t been answered.',
       })
     : undefined;
 
@@ -66,9 +71,12 @@ export function ChatView(props: ChatViewProps) {
           messages={conversation.messages}
           reply={reply}
           activity={activity}
+          steps={steps}
+          pictures={state.pictures}
           question={question}
           onAnswer={chat.answer}
           failure={failure}
+          interrupted={interrupted}
           onRetry={chat.retry}
         />
       ) : (

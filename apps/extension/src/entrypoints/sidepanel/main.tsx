@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import '@/styles/global.css';
 import { createPageTools } from '@/ai/page-tools';
 import { createServerClient } from '@/ai/server-client';
-import { createClaudeService } from '@/ai/service';
+import { createAgentService } from '@/ai/service';
 import { createChatController } from '@/chat/controller';
 import { createConversationStore } from '@/chat/conversation-store';
 import { createBrowserContext } from '@/context/browser-context';
@@ -18,7 +18,7 @@ import { act, chromePlatform } from './platform';
 const root = document.getElementById('root');
 if (!root) throw new Error('The side panel page has no #root element.');
 
-const service = createClaudeService({
+const service = createAgentService({
   server: createServerClient(),
   openPage: createPageTools({ tabs: chromeTabs, capture: chromePlatform.capture, act }),
 });

@@ -2,10 +2,15 @@
 
 A Chrome extension that will become an autonomous visual browser agent. It is built in phases.
 
-**Status: Phase 6, browser actions.** RULEX is in development and not in the Chrome Web Store. It answers in the side panel, reads and looks at the current
-page, and can open pages, click, type, press keys, scroll and fill in forms there. It asks before acting
+**Status: Phase 7, visual agent loop.** RULEX is in development and not in the Chrome Web Store.
+
+It answers in the side panel, reads and looks at the current page, and can open pages, click, type, press keys, scroll and fill in forms there. It asks before acting
 on a website, and again before steps such as buying, sending or deleting. It never fills in passwords or
-card details. Chats are saved on the device.
+card details. It works through a task step by step: after each step it checks what changed on the page,
+takes a new screenshot and decides how to go on. You can stop it at any time and let it continue later.
+Chats are saved on the device.
+
+So far this was tested with stand-in models only, not with a real one.
 
 ## Setup
 
@@ -64,3 +69,9 @@ command running.
 See [docs/architecture.md](docs/architecture.md) for how the code is organised.
 [docs/claude-for-chrome-parity.md](docs/claude-for-chrome-parity.md) lists which Claude for Chrome
 features exist here and when the others are planned.
+
+## Third-party code
+
+The page comparison is adapted from [Nanobrowser](https://github.com/nanobrowser/nanobrowser) (Apache
+License 2.0). See [third-party-notices.txt](apps/extension/public/third-party-notices.txt), which is part
+of every build.

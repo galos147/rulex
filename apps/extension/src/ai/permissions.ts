@@ -22,8 +22,11 @@ export interface Permissions {
   requireStep: (action: BrowserAction, target: string, host: string) => Promise<void>;
 }
 
-const DECLINED =
-  'The user said no. Don’t try to reach the same goal another way; ask them instead.';
+export class DeclinedError extends Error {
+  constructor() {
+    super('The user said no. Don’t try to reach the same goal another way; ask them instead.');
+  }
+}
 
 const MAX_SHOWN = 300;
 
@@ -50,7 +53,7 @@ export function createPermissions(ask: AskUser): Permissions {
         title: `Let RULEX open and act on ${host}?`,
         detail: `Address: ${address}.${warning} RULEX can click and type there until this reply ends, and asks again before steps like buying, sending or deleting.`,
       });
-      if (!allowed) throw new Error(DECLINED);
+      if (!allowed) throw new DeclinedError();
       sites.add(host);
       addresses.add(href);
     },
@@ -61,7 +64,7 @@ export function createPermissions(ask: AskUser): Permissions {
         detail:
           'It can click and type there until this reply ends. It asks again before steps like buying, sending or deleting.',
       });
-      if (!allowed) throw new Error(DECLINED);
+      if (!allowed) throw new DeclinedError();
       sites.add(host);
     },
     requireStep: async (action, target, host) => {
@@ -75,7 +78,7 @@ export function createPermissions(ask: AskUser): Permissions {
         title: 'Allow this step?',
         detail: `RULEX wants to ${step} on ${host}. Check the page first: this may be hard to undo.`,
       });
-      if (!allowed) throw new Error(DECLINED);
+      if (!allowed) throw new DeclinedError();
     },
   };
 }

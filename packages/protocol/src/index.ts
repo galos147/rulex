@@ -25,6 +25,8 @@ export interface ReplyError {
   code: ReplyErrorCode;
   /** Written for the user. */
   message: string;
+  /** The same request may work after this many seconds. Absent when trying again is no use. */
+  retryAfter?: number;
 }
 
 /** Sent one per line while Claude answers. The last one is always `done` or `error`. */
@@ -55,7 +57,8 @@ export function isReplyEvent(value: unknown): value is ReplyEvent {
     case 'error':
       return (
         (value.code === 'not_connected' || value.code === 'failed') &&
-        typeof value.message === 'string'
+        typeof value.message === 'string' &&
+        (value.retryAfter === undefined || typeof value.retryAfter === 'number')
       );
     default:
       return false;

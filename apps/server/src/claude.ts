@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { ContentBlock, ReplyError, ReplyEvent } from '@rulex/protocol';
-import { failed, notConnected, type Model } from './model.ts';
+import { busy, failed, notConnected, type Model } from './model.ts';
 import { SYSTEM_PROMPT } from './prompt.ts';
 
 const MODEL = 'claude-opus-5-6';
@@ -106,7 +106,7 @@ const TOO_LONG = 'This chat has become too long. Start a new chat to continue.';
 
 function explainError(error: unknown): ReplyError {
   if (error instanceof Anthropic.APIConnectionError) {
-    return failed('The RULEX server can’t reach Claude. Check your internet connection.');
+    return busy('The RULEX server can’t reach Claude. Check your internet connection.');
   }
   if (error instanceof Anthropic.AuthenticationError) {
     return notConnected('Claude didn’t accept the API key. Check it in apps/server/.env.');
@@ -121,14 +121,15 @@ function explainError(error: unknown): ReplyError {
     }
     if (error.type === 'rate_limit_error') {
       const wait = Number((error.headers as Headers | undefined)?.get('retry-after'));
-      return failed(
+      return busy(
         wait > 0
           ? `Too many requests to Claude. Try again in ${String(Math.ceil(wait))} seconds.`
           : 'Too many requests to Claude. Wait a minute and try again.',
+        wait > 0 ? wait : 30,
       );
     }
     if (error.type === 'overloaded_error') {
-      return failed('Claude is very busy right now. Try again in a moment.');
+      return busy('Claude is very busy right now. Try again in a moment.');
     }
     if (
       error instanceof Anthropic.ContentTooLargeError ||

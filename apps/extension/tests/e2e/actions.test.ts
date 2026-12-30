@@ -192,7 +192,8 @@ test('fills in form fields the way the page expects', async () => {
   const set = async (name: string, value: string | boolean) =>
     act({ kind: 'set_value', ref: await ref(name), value });
   expect(await set('Name', 'Noa')).toMatchObject({
-    message: 'textbox "Name": The field now contains "Noa".',
+    message: 'Filled in textbox "Name".',
+    detail: 'The field now contains "Noa".',
   });
   expect(await set('Gift wrap', true)).toMatchObject({ status: 'done' });
   expect(await set('Colour', 'Red')).toMatchObject({ status: 'done' });

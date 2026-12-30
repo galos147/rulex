@@ -1,13 +1,15 @@
 import type { ReplyError, ReplyEvent, ServerStatus } from '@rulex/protocol';
 import { ChatApiError, streamChat, type ChatAnswer, type ChatMessage } from './chat-api.ts';
-import { toBlocks, toChat, toolsFor } from './chat-tools.ts';
-import { failed, notConnected, type Model } from './model.ts';
+import { shortenHistory, toBlocks, toChat, toolsFor } from './chat-tools.ts';
+import { busy, failed, notConnected, type Model } from './model.ts';
 import { otherModelPrompt } from './prompt.ts';
 import type { OtherModelSettings } from './settings.ts';
 
 /** The panel gives up after 15 seconds, but a model that has to start first can take minutes. */
 const STATUS_WAIT_MS = 10_000;
 const CHECK_TIMEOUT_MS = 180_000;
+/** Roughly 25,000 tokens. Models that can take in less say so, and then get as little as possible. */
+const MAX_CHARACTERS = 100_000;
 
 /** A small red square. */
 const RED =
@@ -118,8 +120,16 @@ export function createOtherModel(
           { role: 'system', content: otherModelPrompt(canSee) },
           ...toChat(messages, canSee),
         ];
-        const stream = streamChat(settings, chat, toolsFor(canSee), signal);
-        let step = await stream.next();
+        const ask = async (maxCharacters: number) => {
+          const shorter = shortenHistory(chat, maxCharacters);
+          const stream = streamChat(settings, shorter, toolsFor(canSee), signal);
+          return { stream, first: await stream.next() };
+        };
+        const { stream, first } = await ask(MAX_CHARACTERS).catch((error: unknown) => {
+          if (!isTooLong(error)) throw error;
+          return ask(0);
+        });
+        let step = first;
         for (; !step.done; step = await stream.next()) yield { type: 'text', text: step.value };
         yield finish(step.value);
       } catch (error) {
@@ -150,9 +160,12 @@ const TOO_LONG = /context (length|window|size)|maximum model length|too long|too
 const NO_TOOLS = /tool[ _-]?(choice|call|use)|(support|enable)\w* tools?/i;
 const CERTIFICATE = /CERT|SIGNATURE/;
 
+const isTooLong = (error: unknown) =>
+  error instanceof ChatApiError && (error.status === 413 || TOO_LONG.test(error.message));
+
 function explainError(error: unknown): ReplyError {
   if (error instanceof ChatApiError) {
-    const { status, message, retryAfter } = error;
+    const { status, retryAfter } = error;
     if (status === 401) {
       return notConnected(
         'The model service didn’t accept the token. It may have expired. Put a new one in apps/server/.env, then restart the server.',
@@ -161,16 +174,17 @@ function explainError(error: unknown): ReplyError {
     if (status === 403) {
       return notConnected('Your token isn’t allowed to use this model.');
     }
-    if (status === 413 || TOO_LONG.test(message)) {
+    if (isTooLong(error)) {
       return failed(
         'This is more text than your model can take. Start a new chat, or try a shorter page.',
       );
     }
     if (status === 429) {
-      return failed(
+      return busy(
         retryAfter > 0
           ? `Too many requests to the model. Try again in ${String(Math.ceil(retryAfter))} seconds.`
           : 'Too many requests to the model, or your limit is used up. Wait a minute and try again.',
+        retryAfter > 0 ? retryAfter : 30,
       );
     }
     if (status === 404 || status === 405 || status < 400) {
@@ -179,7 +193,7 @@ function explainError(error: unknown): ReplyError {
       );
     }
     if (status === 502 || status === 503 || status === 504) {
-      return failed('The model is busy or still starting. Try again in a moment.');
+      return busy('The model is busy or still starting. Try again in a moment.');
     }
     return failed('The model reported a problem. The RULEX server window shows the details.');
   }
@@ -199,7 +213,7 @@ function explainError(error: unknown): ReplyError {
         'This computer doesn’t trust the certificate of the model service. Ask its administrator how to install the certificate.',
       );
     }
-    return failed(
+    return busy(
       'The RULEX server can’t reach the model. Check your internet connection, any VPN it needs, and RULEX_MODEL_URL.',
     );
   }

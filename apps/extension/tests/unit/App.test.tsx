@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createChatController } from '@/chat/controller';
 import { createConversationStore } from '@/chat/conversation-store';
 import type { ChatService } from '@/chat/service';
+import type { Screenshot } from '@/screenshot/types';
 import { createBrowserContext, type TabGateway } from '@/context/browser-context';
 import type { CaptureResult } from '@/screenshot/types';
 import { createSettingsController } from '@/settings/controller';
@@ -137,6 +138,27 @@ describe('App', () => {
     click('Settings');
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(input().value).toBe('Draft');
+  });
+
+  it('shows each step, and continues a task that was interrupted', async () => {
+    const { service, call } = manualService();
+    await renderApp(service);
+    await send('Add it');
+    act(() => {
+      const { onStep, onScreenshot } = call(0).options;
+      onStep({ id: 'a', label: 'Clicked button "Add".', kind: 'act', ok: true });
+      onStep({ id: 'b', label: 'Clicking: gone', kind: 'act', ok: false });
+      onScreenshot('a', { mediaType: 'image/webp', data: 'AAAA' } as Screenshot);
+    });
+    const [first, second] = screen.getAllByRole('listitem');
+    expect(first?.textContent).toContain('Clicked button "Add".');
+    expect(first?.querySelector('img')?.src).toBe('data:image/webp;base64,AAAA');
+    expect(second?.textContent).toContain('Didn’t work. Clicking: gone');
+    click('Stop');
+    expect(screen.getByText('You stopped RULEX.')).toBeTruthy();
+    expect(screen.getByText('2 steps')).toBeTruthy();
+    click('Continue');
+    expect(call(1).texts).toEqual(['Add it', '']);
   });
 
   it('honours the send key setting', async () => {

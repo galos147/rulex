@@ -250,6 +250,39 @@ describe('replying', () => {
     expect(fake.headers.at(-1)).not.toHaveProperty('authorization');
   });
 
+  it('leaves out old readings when there is too much text', async () => {
+    const readings = (size: number): AgentMessage[] => [
+      ...HELLO,
+      ...['a', 'b', 'c', 'd'].flatMap((id): AgentMessage[] => [
+        { role: 'assistant', content: [{ type: 'tool_use', id, name: 'read_page', input: {} }] },
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: id,
+              content: [{ type: 'text', text: id.repeat(size) }],
+            },
+          ],
+        },
+      ]),
+    ];
+    const kept = (index: number) =>
+      fake.requests[index]?.messages
+        .filter(({ role }) => role === 'tool')
+        .map(({ content }) => String(content)[0])
+        .join('');
+    await ask(readings(1000));
+    expect(kept(0)).toBe('abcd');
+    await ask(readings(30_000));
+    expect(kept(1)).toBe('[bcd');
+
+    // A model that can take in less gets a second, shorter request.
+    fake.plan({ error: { status: 400, body: 'maximum context length is 4096 tokens' } });
+    expect((await ask(readings(1000))).last).toMatchObject({ type: 'done' });
+    expect([kept(2), kept(3)]).toEqual(['abcd', '[[cd']);
+  });
+
   it('stops the model when the user stops the reply', async () => {
     fake.plan({ deltas: [{ content: 'Once' }], hang: true });
     const abort = new AbortController();
@@ -275,10 +308,17 @@ describe('problems', () => {
     [413, 'big', 'failed', /more text/],
     [500, 'secret internals', 'failed', /reported a problem/],
   ])('explains HTTP %i %s', async (status, body, code, text) => {
-    fake.plan({ error: { status, body, headers: { 'retry-after': '12', location: '/login' } } });
+    const error = { status, body, headers: { 'retry-after': '12', location: '/login' } };
+    fake.plan({ error }, { error });
     const { events } = await ask();
     expect(events).toEqual([
-      { type: 'error', code, message: expect.stringMatching(text) as string },
+      {
+        type: 'error',
+        code,
+        message: expect.stringMatching(text) as string,
+        // Only these pass by themselves.
+        ...([429, 503].includes(status) ? { retryAfter: status === 429 ? 12 : 0 } : {}),
+      },
     ]);
     expect(log).toHaveBeenCalledOnce();
   });

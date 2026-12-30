@@ -101,3 +101,16 @@ export const ACTION_PAGE = `<!doctype html>
   document.querySelector('#alert').onclick = () => alert('Hello');
   document.querySelector('#popup').onclick = () => window.open('/popup');
 </script>`;
+
+/** Reacts late, like a shop that asks its server first. */
+export const TASK_PAGE = `<!doctype html>
+<title>Lamps</title>
+<button type="button" id="add">Add lamp</button>
+<a href="/basket">Go to basket</a>
+<p id="count"></p>
+<script>
+  document.querySelector('#add').onclick = () =>
+    setTimeout(() => { document.querySelector('#count').textContent = '1 lamp in the basket'; }, 700);
+</script>`;
+
+export const BASKET_PAGE = `<!doctype html><title>Basket</title><p>Your basket: 1 lamp</p>`;

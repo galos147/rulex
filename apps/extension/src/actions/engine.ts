@@ -95,7 +95,9 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
     return { report };
   };
 
-  const perform = async (request: ActionRequest): Promise<string | ActionResult> => {
+  const perform = async (
+    request: ActionRequest,
+  ): Promise<string | { message: string; detail: string } | ActionResult> => {
     const { tabId, action } = request;
     switch (action.kind) {
       case 'navigate': {
@@ -181,7 +183,8 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
         const found = await inspect(request, { use: 'set_value', target: { ref } });
         if ('stop' in found) return found.stop;
         await checkTab(request);
-        return `${found.report.description}: ${await deps.setValue(tabId, { ref, value })}`;
+        const detail = await deps.setValue(tabId, { ref, value });
+        return { message: `Filled in ${found.report.description}.`, detail };
       }
     }
   };
@@ -221,7 +224,7 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
         await send(request.tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true });
       }
       const outcome = await perform(request);
-      if (typeof outcome !== 'string') return outcome;
+      if (typeof outcome !== 'string' && 'status' in outcome) return outcome;
 
       const after = await settle(request.tabId);
       if (ledToLocalPage(after, request)) {
@@ -229,12 +232,14 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
         return failed('This led to the local network, so RULEX left that page again.');
       }
       const newTabs = stopWatching();
-      const notes = [outcome];
+      const { message, detail } = typeof outcome === 'string' ? { message: outcome } : outcome;
+      const notes = [message];
       if (after.loading) notes.push('The page is still loading.');
       if (newTabs > 0) notes.push('This opened a new tab, which RULEX can’t use yet.');
       return {
         status: 'done',
         message: notes.join(' '),
+        ...(detail === undefined ? {} : { detail }),
         url: redactUrl(after.url ?? ''),
         title: after.title ?? '',
       };

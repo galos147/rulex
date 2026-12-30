@@ -1,24 +1,38 @@
 import type { ContentBlock } from '@rulex/protocol';
 import { isLocalAddress, parseAddress } from '@/actions/address';
 import { hostOf, isHistoryStep } from '@/actions/engine';
+import { comparePages, type Comparison, type Effect } from '@/agent/compare-pages';
+import { pause } from '@/agent/run-task';
 import type { ActionRequest, ActionResult, BrowserAction, Point } from '@/actions/types';
 import type { BrowserTab, PageReading, TabGateway } from '@/context/browser-context';
 import { readTab } from '@/context/read-tab';
 import { isRecord } from '@/guards';
+import { errorMessage } from '@/messaging/errors';
 import type { Result } from '@/messaging/protocol';
 import { toViewportPoint } from '@/screenshot/image-size';
 import type { CaptureResult, Screenshot } from '@/screenshot/types';
+import type { PageSnapshot } from '@/dom/types';
 import { formatPage, formatText, type PageFilter } from './format-page';
 import { parseAction } from './parse-action';
 import { createPermissions, type AskUser } from './permissions';
 
-/** Content for a successful `tool_result`. */
+/** Content for a successful `tool_result`. The block about the tab comes last. */
 export type ToolOutput = ContentBlock[];
+
+export interface ToolResult {
+  output: ToolOutput;
+  /** What was done, for the user. Never holds what was typed or read. */
+  label: string;
+  effect: Effect | 'looked';
+  shot?: Screenshot;
+}
 
 /** The tab a request is about. It stays the same when the user switches tabs meanwhile. */
 export interface PageTools {
   /** Rejects with an explanation for Claude when the tool can't do its work. */
-  run: (tool: string, input: unknown) => Promise<ToolOutput>;
+  run: (tool: string, input: unknown) => Promise<ToolResult>;
+  /** A picture of the page as it is now, or null when there can't be one. */
+  look: () => Promise<{ image: ContentBlock; shot: Screenshot } | null>;
 }
 
 export type OpenPage = (options: {
@@ -38,6 +52,9 @@ const FILTERS: Record<string, PageFilter> = { interactive: 'interactive', all: '
 /** Pages are often still loading, or replaced by a redirect, when Claude first looks. */
 const ATTEMPTS = 10;
 const RETRY_MS = 1000;
+/** Some pages react late. Checked this often before "nothing changed" is believed. */
+const LATE_CHECKS = 3;
+const LATE_CHECK_MS = 500;
 
 export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage {
   return async ({ ask, signal, continued }) => {
@@ -69,6 +86,11 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
       return tab;
     };
 
+    const readOnce = async (): Promise<PageSnapshot | null> => {
+      const reading = await readTab(tabs, await currentTab());
+      return reading.ok ? reading.page : null;
+    };
+
     const read = async () => {
       const reading = await patiently(
         async () => readTab(tabs, await currentTab()),
@@ -85,7 +107,46 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
       return place;
     };
 
-    const perform = async (action: BrowserAction): Promise<ToolOutput> => {
+    const shoot = async () => {
+      const { id } = await currentTab();
+      const result = await patiently(
+        async () => {
+          const reply = await capture(id);
+          if (!reply.ok) throw new Error(reply.error.message);
+          return reply.data;
+        },
+        (shot) => !shot.ok && isTemporary(shot.reason),
+      );
+      if (!result.ok) throw new Error(result.message);
+      const shot = result.screenshot;
+      const source = { type: 'base64', media_type: shot.mediaType, data: shot.data };
+      const output = show([{ type: 'image', source }], shot);
+      lastShot = shot;
+      return { output, image: { type: 'image', source }, shot };
+    };
+
+    /** Looks at the page after an action, instead of believing that it worked. */
+    const check = async (
+      action: BrowserAction,
+      before: PageSnapshot | null,
+    ): Promise<{ comparison: Comparison; page: PageSnapshot | null }> => {
+      const scrolls = action.kind === 'scroll' || action.kind === 'scroll_to';
+      try {
+        for (let tries = 1; ; tries++) {
+          const page = await read();
+          const comparison = comparePages(before, page, { onScreenOnly: scrolls });
+          const settled = comparison.effect !== 'none' || scrolls || action.kind === 'hover';
+          if (settled || tries === LATE_CHECKS) return { comparison, page };
+          await pause(LATE_CHECK_MS, signal);
+        }
+      } catch (error) {
+        signal.throwIfAborted();
+        const text = `RULEX couldn’t read the page afterwards: ${errorMessage(error)} Look at it before you go on.`;
+        return { comparison: { effect: 'unknown', text }, page: null };
+      }
+    };
+
+    const perform = async (action: BrowserAction): Promise<ToolResult> => {
       const { id, url } = await currentTab({ leaving: action.kind === 'navigate' });
       const host = hostOf(url);
       if (action.kind === 'navigate' && !isHistoryStep(action.to)) {
@@ -99,13 +160,22 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
       for (;;) {
         // Stopping also answers an open question, so nothing may happen after it.
         signal.throwIfAborted();
+        const before = action.kind === 'navigate' ? null : await readOnce();
+        signal.throwIfAborted();
         const reply = await act({ tabId: id, host, action, approved });
         if (!reply.ok) throw new Error(reply.error.message);
         const result = reply.data;
         if (result.status === 'failed') throw new Error(result.message);
         if (result.status === 'done') {
-          if (action.kind === 'navigate') lastShot = null;
-          return show(text(result.message), result);
+          const { comparison, page } = await check(action, before);
+          if (action.kind === 'navigate' || comparison.effect === 'left') lastShot = null;
+          const said = [result.message, result.detail, comparison.text].filter(Boolean).join('\n');
+          return {
+            output: show(text(said), page ?? result),
+            label: spelled(action) ? 'Pressed keys.' : result.message,
+            // The field itself was read again, so this is certain.
+            effect: action.kind === 'set_value' ? 'changed' : comparison.effect,
+          };
         }
         await permissions.requireStep(action, result.target, host ?? 'this page');
         approved = result.target;
@@ -113,6 +183,11 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
     };
 
     return {
+      look: async () => {
+        const { image, shot } = await shoot();
+        return { image, shot };
+      },
+
       run: async (tool, input) => {
         const options = isRecord(input) ? input : {};
         if (options.tab_id !== undefined && options.tab_id !== String(opened?.id)) {
@@ -125,35 +200,22 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
             }
             const page = await read();
             const filter = FILTERS[String(options.filter)] ?? 'visible';
-            return show(text(formatPage(page, filter)), page);
+            return looked(show(text(formatPage(page, filter)), page), 'Read the page.');
           }
           case 'get_page_text': {
             const page = await read();
-            return show(text(formatText(page)), page);
+            return looked(show(text(formatText(page)), page), 'Read the page.');
           }
           case 'screenshot': {
-            const { id } = await currentTab();
-            const result = await patiently(
-              async () => {
-                const reply = await capture(id);
-                if (!reply.ok) throw new Error(reply.error.message);
-                return reply.data;
-              },
-              (shot) => !shot.ok && isTemporary(shot.reason),
-            );
-            if (!result.ok) throw new Error(result.message);
-            lastShot = result.screenshot;
-            const { mediaType, data } = result.screenshot;
-            const source = { type: 'base64', media_type: mediaType, data };
-            return show(
-              [{ type: 'image', source }, ...text('The part of the page that is on screen.')],
-              result.screenshot,
-            );
+            const { output, shot } = await shoot();
+            output.splice(1, 0, ...text('The part of the page that is on screen.'));
+            return { ...looked(output, 'Looked at the page.'), shot };
           }
           case 'wait': {
             const seconds = Math.min(Math.max(Number(options.duration) || 1, 0), 30);
             await pause(seconds * 1000, signal);
-            return text(`Waited ${String(seconds)} seconds.`);
+            const label = `Waited ${String(seconds)} seconds.`;
+            return looked(text(label), label);
           }
           default: {
             const action = parseAction(tool, options, toPage);
@@ -166,6 +228,16 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
   };
 }
 
+const looked = (output: ToolOutput, label: string): ToolResult => ({
+  output,
+  label,
+  effect: 'looked',
+});
+
+/** Single characters could spell out what was typed. */
+const spelled = (action: BrowserAction) =>
+  action.kind === 'key' && action.keys.some((key) => key.length === 1);
+
 const isTemporary = (reason: string) => reason === 'loading' || reason === 'changed';
 
 async function patiently<T>(attempt: () => Promise<T>, shouldRetry: (result: T) => boolean) {
@@ -175,17 +247,6 @@ async function patiently<T>(attempt: () => Promise<T>, shouldRetry: (result: T) 
     result = await attempt();
   }
   return result;
-}
-
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  signal.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener('abort', () => {
-      clearTimeout(timer);
-      reject(new Error('Stopped.'));
-    });
-  });
 }
 
 const text = (value: string): ToolOutput => [{ type: 'text', text: value }];

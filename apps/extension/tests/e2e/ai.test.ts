@@ -4,7 +4,7 @@ import { chromium, expect, test, type BrowserContext, type Page } from '@playwri
 import type { browser } from 'wxt/browser';
 import { call, startFakeChat } from '../../../server/tests/fake-chat';
 import { startFakeClaude } from '../../../server/tests/fake-claude';
-import { ACTION_PAGE, SHOP_PAGE } from './pages';
+import { ACTION_PAGE, BASKET_PAGE, SHOP_PAGE, TASK_PAGE } from './pages';
 
 // The real extension and the real server; only Claude itself is replaced.
 declare const chrome: typeof browser;
@@ -14,6 +14,12 @@ const SERVER_FOLDER = fileURLToPath(new URL('../../../server', import.meta.url))
 
 // The server has one fixed address, so these tests can't run side by side.
 test.describe.configure({ mode: 'serial' });
+
+const PAGES: Record<string, string> = {
+  '/order': ACTION_PAGE,
+  '/task': TASK_PAGE,
+  '/basket': BASKET_PAGE,
+};
 
 let fake: Awaited<ReturnType<typeof startFakeClaude>>;
 let server: ChildProcess | undefined;
@@ -61,7 +67,7 @@ test.beforeEach(async () => {
   await context.route('https://shop.example/**', (route) =>
     route.fulfill({
       contentType: 'text/html',
-      body: route.request().url().endsWith('/order') ? ACTION_PAGE : SHOP_PAGE,
+      body: PAGES[new URL(route.request().url()).pathname] ?? SHOP_PAGE,
     }),
   );
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
@@ -185,13 +191,19 @@ test('acts on the page after the user agrees, and buys nothing without a yes', a
     'Not executed: an earlier action in this turn failed.',
   ]);
 
-  fake.plan(use(tool('t8', 'left_click', { target: buy })), say('Bought.'));
+  fake.plan(
+    use(tool('t8', 'left_click', { target: buy })),
+    say('Bought.'),
+    // The page shows nothing after this click, so RULEX sends the model back to look.
+    use(tool('t9', 'read_page', {})),
+    say('The page doesn’t show whether it worked.'),
+  );
   await send('Buy it');
   await expect(card).toBeVisible();
   await press('Allow');
   await expect(step).toBeVisible();
   await press('Allow');
-  await expect(panel.getByRole('log')).toContainText('Bought.', { timeout: 15_000 });
+  await expect(panel.getByRole('log')).toContainText('doesn’t show whether', { timeout: 15_000 });
   expect((await log()).filter((entry) => entry === 'click buy true')).toHaveLength(1);
 });
 
@@ -243,6 +255,67 @@ test('works with a model from another service, without contacting Claude', async
   } finally {
     await chat.close();
   }
+});
+
+test('works through a task on several pages, sees each result, and goes on after an error', async () => {
+  const use = (...content: Record<string, unknown>[]) => ({ stopReason: 'tool_use', content });
+  const say = (text: string) => ({ content: [{ type: 'text', text }] });
+  const resultText = (index: number) => {
+    const { content } = lastResults()[index] ?? {};
+    return Array.isArray(content) ? (content as { type: string; text?: string }[]) : [];
+  };
+  await site.goto('https://shop.example/task');
+  fake.plan(use(tool('a', 'read_page', {})), say('Ready.'));
+  await send('What is here?');
+  await expect(panel.getByRole('log')).toContainText('Ready.', { timeout: 15_000 });
+  const refs: Record<string, object> = Object.fromEntries(
+    [...(resultText(0)[0]?.text ?? '').matchAll(/"([^"]+)" \[(e\d+)\]/g)].map(
+      ([, name = '', ref]): [string, object] => [name, { target: { type: 'ref', ref } }],
+    ),
+  );
+
+  // First a step that changes the page late, then a server that fails twice, then a new page.
+  const overloaded = { error: { status: 529, type: 'overloaded_error', message: 'busy' } };
+  fake.plan(
+    use(tool('b', 'left_click', refs['Add lamp'] ?? {})),
+    overloaded,
+    use(
+      tool('c', 'left_click', refs['Go to basket'] ?? {}),
+      tool('d', 'left_click', refs['Add lamp'] ?? {}),
+    ),
+    { error: { status: 500, type: 'api_error', message: 'oops' } },
+  );
+  await send('Put a lamp in the basket and open the basket');
+  await expect(panel.getByRole('group', { name: /^Let RULEX act on/ })).toBeVisible();
+  await press('Allow');
+  await expect(panel.getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: 25_000 });
+  expect(site.url()).toBe('https://shop.example/basket');
+
+  // What the model was told: requests 0 and 1 belong to the first message.
+  const told = (request: number) => {
+    const messages = fake.requests[request]?.body.messages as { content: unknown }[];
+    return messages.at(-1)?.content as { content: { type: string; text?: string }[] | string }[];
+  };
+  const afterAdding = told(3)[0]?.content as { type: string; text?: string }[];
+  expect(afterAdding[0]?.text).toContain('+ text "1 lamp in the basket"');
+  expect(afterAdding.map(({ type }) => type)).toEqual(['text', 'image', 'browser_state']);
+  const [opened, skipped] = told(5);
+  expect((opened?.content as { text?: string }[])[0]?.text).toContain('Your basket: 1 lamp');
+  expect(skipped?.content).toContain('another page is open');
+
+  // The steps are there for the user, and the model hears about them when it goes on.
+  const steps = panel.getByRole('listitem').filter({ hasText: 'Clicked' });
+  await panel.getByText('2 steps').click();
+  await expect(steps).toHaveCount(2);
+  await steps.first().getByText('See the page').click();
+  await expect(steps.first().getByRole('img')).toBeVisible();
+  if (process.env.RULEX_PICTURE) await panel.screenshot({ path: process.env.RULEX_PICTURE });
+  fake.plan(say('There is one lamp in your basket.'));
+  await panel.getByRole('button', { name: 'Continue' }).click();
+  await expect(panel.getByRole('log')).toContainText('one lamp in your basket');
+  const continued = JSON.stringify(fake.requests.at(-1)?.body.messages);
+  expect(continued).toContain('Add lamp');
+  expect(continued).toContain('interrupted');
 });
 
 test('does nothing after a stop during a question', async () => {

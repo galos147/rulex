@@ -37,7 +37,15 @@ export interface ActionRequest {
 }
 
 export type ActionResult =
-  | { status: 'done'; message: string; url: string; title: string }
+  | {
+      status: 'done';
+      /** What was done, without what was typed. */
+      message: string;
+      /** More for the model only, such as what a field contains now. */
+      detail?: string;
+      url: string;
+      title: string;
+    }
   /** Nothing was done yet: this step has consequences the user must agree to first. */
   | { status: 'needs_approval'; target: string }
   | { status: 'failed'; message: string };

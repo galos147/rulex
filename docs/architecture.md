@@ -73,13 +73,12 @@ side panel (src/ai)  --messages-->  apps/server (holds the key)  -->  Claude or 
 - `packages/protocol` defines what the extension and server send each other, with guards. Replies are
   streamed as one JSON event per line.
 - `apps/server` owns the model, instructions, tool list and error explanations. It keeps nothing.
-- `src/ai/service.ts` runs the loop: ask, run the requested tools, send the results, repeat. At most
-  25 rounds for one message. It lives in the extension because that is where the browser is, so the
-  SDK's own tool loop, which needs both in one process, doesn't fit.
+- `src/agent/run-task.ts` runs the agent loop, see below. It lives in the extension because that is where
+  the browser is, so the SDK's own tool loop, which needs both in one process, doesn't fit.
 - **Tools** for Claude are Anthropic's browser toolset, with the members RULEX can't carry out switched off.
   `src/ai/page-tools.ts` carries them out on the
   tab that was active when the message was sent, even if the user switches tabs.
-- **History** is sent as plain text. Page contents and screenshots are used for one reply only and
+- **History** is sent as plain text, with a list of the steps RULEX took. Page contents and screenshots are used for one reply only and
   never saved, so Claude looks again when a later question needs it.
 - **Who may use the server.** It listens on this computer only and answers only requests whose origin
   is the extension built in this repository. Its ID follows from the folder path, as Chrome
@@ -101,6 +100,9 @@ others). "Claude" elsewhere in this document means either, unless Anthropic's AP
   messages and calls between the two formats. Permissions and checks are the same for every model.
 - **Elements by reference only.** Models count positions in a picture in different ways, so a click by
   position could land elsewhere. Scrolling happens in the middle of the page.
+- **Little room.** Above about 100,000 characters, the oldest page readings are left out of the request.
+  If the service says the text is still too long, RULEX asks once more with only the latest two. Claude
+  gets everything, because its API doesn't allow earlier messages to change.
 - **Pictures** travel in a user message, because tool answers hold only text in this format. Only the
   latest one is sent; services limit their number.
 - **What a model can do** is tried out once, with two short requests: does it use a tool, and does it
@@ -112,6 +114,32 @@ others). "Claude" elsewhere in this document means either, unless Anthropic's AP
   sent on to a redirect, and are removed from the log.
 - **Certificates.** The server also trusts what Windows or macOS trusts (`--use-system-ca`), because
   company services often use their own certificates.
+
+## The agent loop
+
+`src/ai/service.ts` opens the page tools and turns the chat into messages; `src/agent/run-task.ts` does the
+rest: ask the model, carry out its tool calls in order, send the results, repeat until it answers without
+asking for a tool.
+
+- **Nothing counts as done until it was seen.** `page-tools.ts` reads the page before and after every
+  action, waits a little for late reactions, and tells the model what is new, gone or different
+  (`compare-pages.ts`). After each turn with an action it also gets a new screenshot. If the last action
+  changed nothing, or the page couldn't be read, RULEX doesn't accept the model's answer at first but
+  sends it back once to look. If it still doesn't look, the answer says that RULEX isn't sure.
+- **A new page needs a new look.** When a click opens another page, the remaining actions of that turn are
+  skipped, because the model planned them for the old page.
+- **Limits for one message:** 50 rounds, 30 minutes of work, 2 minutes for a step, 5 minutes of silence from
+  the model. Waiting for the user doesn't count. `guards.ts` warns the model when an action does nothing
+  twice, and stops at the fourth time or after five errors in a row.
+- **Recovery.** A failed step is explained to the model, which can try something else. When the model
+  service is busy or unreachable, RULEX asks again twice, but only if no part of the answer was shown yet.
+  The server marks such problems with `retryAfter`.
+- **Task state.** Steps are saved with the message while the task runs. After a stop, an error or a closed
+  panel, "Continue" goes on: the model gets the list of steps and is told to look first and not to repeat
+  what worked. Steps never hold what was typed. Names in them come from websites, so they are quoted and
+  marked as information.
+- **Screenshot history.** The panel shows the picture belonging to a step, for the latest 20. They stay in
+  memory and are gone when the panel closes.
 
 ## Actions
 
@@ -139,7 +167,7 @@ others). "Claude" elsewhere in this document means either, unless Anthropic's AP
   non-web addresses.
 
 **Limits.** The words are a safety net, not a guarantee: a button with a misleading or unusual name is
-not recognised. "Try again" starts the request over, so steps that already happened may be repeated.
+not recognised. The model decides what "Continue" still has to do, so it could repeat a step that already happened.
 A public name that
 leads to a device on the local network is noticed only when its address shows it. Dragging,
 right-clicking, typing into embedded pages and using other tabs are not supported.
@@ -169,7 +197,7 @@ right-clicking, typing into embedded pages and using other tabs are not supporte
 | Backend API               | `apps/server`                | 5, 10 |
 | Browser Action Controller | `src/actions`                | 6     |
 | Agent Orchestrator        | `src/agent`                  | 7     |
-| Task State Manager        | `src/agent`                  | 7, 8  |
+| Task State Manager        | `src/agent`, `src/chat`      | 7, 8  |
 | Conversation History      | `src/history`, `apps/server` | 10    |
 | Permission Manager        | `src/permissions`            | 8, 11 |
 

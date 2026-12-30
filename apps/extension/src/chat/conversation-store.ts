@@ -1,6 +1,6 @@
 import { isRecord } from '@/guards';
 import type { KeyValueArea } from '@/storage/area';
-import type { Conversation, Message } from './types';
+import type { Conversation, Message, Step } from './types';
 
 export interface ConversationChange {
   id: string;
@@ -57,6 +57,17 @@ function isMessage(value: unknown): value is Message {
     typeof value.id === 'string' &&
     (value.role === 'user' || value.role === 'assistant') &&
     typeof value.text === 'string' &&
-    typeof value.createdAt === 'number'
+    typeof value.createdAt === 'number' &&
+    (value.steps === undefined || (Array.isArray(value.steps) && value.steps.every(isStep)))
+  );
+}
+
+function isStep(value: unknown): value is Step {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.label === 'string' &&
+    (value.kind === 'look' || value.kind === 'act') &&
+    typeof value.ok === 'boolean'
   );
 }

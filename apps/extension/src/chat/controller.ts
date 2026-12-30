@@ -8,7 +8,7 @@ import {
   type Connection,
   type Question,
 } from './service';
-import type { Conversation, Message } from './types';
+import type { Conversation, Message, Step } from './types';
 
 export interface ChatState {
   load: 'loading' | 'ready' | 'failed';
@@ -21,6 +21,10 @@ export interface ChatState {
   replies: Readonly<Record<string, string>>;
   /** What RULEX is doing in each of those conversations, when it isn't writing. */
   activities: Readonly<Record<string, string>>;
+  /** What it has done so far for the message it is answering. */
+  steps: Readonly<Record<string, readonly Step[]>>;
+  /** How the page looked after the latest steps, by step. In memory only, never saved. */
+  pictures: Readonly<Record<string, string>>;
   /** What each of them is waiting for the user to decide. */
   questions: Readonly<Record<string, Question>>;
   failures: Readonly<Record<string, ChatFailure>>;
@@ -41,6 +45,7 @@ export interface ChatController extends ReadableStore<ChatState> {
 }
 
 const TITLE_LENGTH = 60;
+const MAX_PICTURES = 20;
 
 export function createChatController(deps: {
   service: ChatService;
@@ -54,6 +59,8 @@ export function createChatController(deps: {
     activeId: null,
     replies: {},
     activities: {},
+    steps: {},
+    pictures: {},
     questions: {},
     failures: {},
   });
@@ -86,7 +93,10 @@ export function createChatController(deps: {
     });
   };
 
-  const append = (conversation: Conversation, role: Message['role'], text: string) => {
+  const append = (
+    conversation: Conversation,
+    message: Pick<Message, 'role' | 'text' | 'steps' | 'interrupted'>,
+  ) => {
     // Always moves forward, so other windows can tell which copy is newer.
     const time = Math.max(Date.now(), conversation.updatedAt + 1);
     const next: Conversation = {
@@ -94,7 +104,7 @@ export function createChatController(deps: {
       updatedAt: time,
       messages: [
         ...conversation.messages,
-        { id: crypto.randomUUID(), role, text, createdAt: time },
+        { ...message, id: crypto.randomUUID(), createdAt: time },
       ],
     };
     put(next);
@@ -112,8 +122,33 @@ export function createChatController(deps: {
   const endReply = (id: string) => {
     settleQuestion(id, false);
     running.delete(id);
-    const { replies, activities } = store.getState();
-    patch({ replies: without(replies, [id]), activities: without(activities, [id]) });
+    const { replies, activities, steps } = store.getState();
+    patch({
+      replies: without(replies, [id]),
+      activities: without(activities, [id]),
+      steps: without(steps, [id]),
+    });
+  };
+
+  /** What there is of an answer that hasn't ended, or null when nothing was done or written. */
+  const unfinished = (id: string) => {
+    const { replies, steps } = store.getState();
+    const done = steps[id] ?? [];
+    const text = replies[id] ?? '';
+    if (done.length === 0) return text ? { role: 'assistant' as const, text } : null;
+    return { role: 'assistant' as const, text, steps: done, interrupted: true as const };
+  };
+
+  /**
+   * Keeps the steps on disk while the task runs. If the panel closes, RULEX then knows what it has
+   * done and doesn't start over. The time stays the same, so no window takes this for news.
+   */
+  const saveProgress = (id: string) => {
+    const conversation = find(id);
+    const message = unfinished(id);
+    if (!conversation || !message) return;
+    const draft = { ...message, id: crypto.randomUUID(), createdAt: conversation.updatedAt };
+    track(saved.save({ ...conversation, messages: [...conversation.messages, draft] }));
   };
 
   const fail = (id: string, failure: ChatFailure) => {
@@ -143,6 +178,18 @@ export function createChatController(deps: {
           const others = without(store.getState().activities, [id]);
           patch({ activities: activity === null ? others : { ...others, [id]: activity } });
         },
+        onStep: (step) => {
+          if (!isCurrent()) return;
+          const { steps } = store.getState();
+          patch({ steps: { ...steps, [id]: [...(steps[id] ?? []), step] } });
+          saveProgress(id);
+        },
+        onScreenshot: (stepId, { mediaType, data }) => {
+          if (!isCurrent()) return;
+          const others = Object.entries(store.getState().pictures).slice(1 - MAX_PICTURES);
+          const picture = `data:${mediaType};base64,${data}`;
+          patch({ pictures: { ...Object.fromEntries(others), [stepId]: picture } });
+        },
         onQuestion: (question) => {
           if (!isCurrent()) return Promise.resolve(false);
           return new Promise((resolve) => {
@@ -152,12 +199,17 @@ export function createChatController(deps: {
         },
       });
       if (!isCurrent()) return;
+      const steps = store.getState().steps[id];
       endReply(id);
       const latest = find(id);
-      if (latest) append(latest, 'assistant', text);
+      if (latest) append(latest, { role: 'assistant', text, ...(steps ? { steps } : {}) });
     } catch (error) {
       if (!isCurrent()) return;
+      const partial = unfinished(id);
       endReply(id);
+      const latest = find(id);
+      // Without steps nothing is lost by starting over.
+      if (latest && partial?.interrupted) append(latest, partial);
       fail(id, {
         code: error instanceof ChatServiceError ? error.code : 'FAILED',
         message: errorMessage(error),
@@ -172,12 +224,13 @@ export function createChatController(deps: {
       running.get(id)?.abort();
       running.delete(id);
     }
-    const { conversations, activeId, replies, activities, failures } = store.getState();
+    const { conversations, activeId, replies, activities, steps, failures } = store.getState();
     patch({
       conversations: conversations.filter((c) => !ids.includes(c.id)),
       activeId: activeId !== null && ids.includes(activeId) ? null : activeId,
       replies: without(replies, ids),
       activities: without(activities, ids),
+      steps: without(steps, ids),
       failures: without(failures, ids),
     });
   };
@@ -231,7 +284,7 @@ export function createChatController(deps: {
         updatedAt: 0,
         messages: [],
       };
-      const next = append(conversation, 'user', text);
+      const next = append(conversation, { role: 'user', text });
       patch({ activeId: next.id });
       void requestReply(next);
     },
@@ -239,18 +292,20 @@ export function createChatController(deps: {
     retry: () => {
       const conversation = find(store.getState().activeId);
       if (!conversation || running.has(conversation.id)) return;
-      if (conversation.messages.at(-1)?.role === 'user') void requestReply(conversation);
+      const last = conversation.messages.at(-1);
+      if (last?.role === 'user' || last?.interrupted) void requestReply(conversation);
     },
 
     stop: () => {
       const conversation = find(store.getState().activeId);
       const abort = conversation && running.get(conversation.id);
       if (!abort) return;
-      const partial = store.getState().replies[conversation.id];
+      const partial = unfinished(conversation.id);
       endReply(conversation.id);
       abort.abort();
-      if (partial) append(conversation, 'assistant', partial);
-      else fail(conversation.id, { code: 'STOPPED', message: 'You stopped this reply.' });
+      if (partial) append(conversation, partial);
+      if (!partial || partial.interrupted)
+        fail(conversation.id, { code: 'STOPPED', message: 'You stopped RULEX.' });
     },
 
     answer: (allowed) => {
