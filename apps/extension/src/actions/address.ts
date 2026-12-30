@@ -22,6 +22,13 @@ export function parseAddress(input: string): URL {
   return url;
 }
 
+/** True for a page RULEX must not end up on, for example after a redirect. */
+export function isLocalAddress(address: string | null): boolean {
+  return address !== null && URL.canParse(address) && /^https?:/.test(address)
+    ? isLocal(new URL(address).hostname)
+    : false;
+}
+
 /** Expects a host name from URL, which writes every form of an IPv4 address the same way. */
 function isLocal(hostname: string): boolean {
   const host = hostname.replace(/\.$/, '');

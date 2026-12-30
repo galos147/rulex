@@ -104,19 +104,23 @@ Claude Opus 5.6 requires Anthropic to keep requests for 30 days, including page 
 
 **Permission.** Nothing carries over to the next message.
 
-- The first action on each site is asked about, including opening it. An address on another site that
-  could carry data is shown and asked about every time. Once a site is allowed, RULEX can also type
+- The first action on each site is asked about, including opening it. An address that could carry
+  data read on another site is shown and asked about, even if its site is already allowed. Once a site is allowed, RULEX can also type
   there what it read elsewhere during the same reply.
 - Steps that sound like buying, sending, deleting, agreeing or signing in are asked about every time
-  (`src/dom/consequences.ts`, several languages). So are unnamed buttons, clicks into embedded pages,
+  (`src/dom/consequences.ts`, several languages). So are addresses with such words,
+  unnamed buttons, clicks into embedded pages,
   page shortcuts, and Enter where it may send something. A yes covers only that element; the service
-  worker enforces this. If the tab has moved to another site, nothing happens.
+  worker enforces this. If the tab has moved to another site, nothing happens. The spot is checked again
+  after the pointer arrives, right before each press.
 - Never: typing into private fields, choosing files, clipboard shortcuts, and opening local network or
   non-web addresses.
 
 **Limits.** The words are a safety net, not a guarantee: a button with a misleading or unusual name is
 not recognised. "Try again" starts the request over, so steps that already happened may be repeated.
-Dragging, right-clicking, typing into embedded pages and using other tabs are not supported.
+A public name that
+leads to a device on the local network is noticed only when its address shows it. Dragging,
+right-clicking, typing into embedded pages and using other tabs are not supported.
 
 ## Interface
 

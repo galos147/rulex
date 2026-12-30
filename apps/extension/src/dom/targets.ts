@@ -66,7 +66,8 @@ export async function inspectTarget(
     return report(element, null, `It is covered by ${cover}.`, false);
   }
   return report(
-    element,
+    // What the click really lands on, which can be a control inside the element.
+    use === 'click' ? hit : element,
     point,
     use === 'click' ? clickRefusal(controlOf(hit)) : null,
     use === 'click' && (isConsequential(element) || isConsequential(hit)),
@@ -117,10 +118,12 @@ function inspectKey(key: string): TargetReport {
   const typing = element !== null && isTextField(element);
 
   if (key === 'Enter') {
-    return report(element, null, null, element !== null && isEnterConsequential(element));
+    return report(element, null, null, element === null || isEnterConsequential(element));
   }
-  // Space presses buttons and changes checkboxes; without a focus it only scrolls.
-  if (key === ' ' && !typing) return report(element, null, null, isConsequential(element));
+  // Space presses buttons and changes checkboxes. Without a focus, the page decides what it does.
+  if (key === ' ' && !typing) {
+    return report(element, null, null, element === null || isConsequential(element));
+  }
   if (typing) return report(element, null, typingRefusal(element), false);
   // Outside a field, single keys are shortcuts of the page, which can do anything.
   return report(element, null, null, true);
@@ -132,20 +135,34 @@ function isEnterConsequential(element: Element): boolean {
     return isConsequential(element);
   }
   if (isConsequential(element)) return true;
-  const name = accessibleName(element);
-  const isSearch =
-    controlRole(element) === 'searchbox' ||
-    element.closest('[role="search"], search') !== null ||
-    /search|חיפוש|suche|recherche|buscar|cerca|поиск|بحث|搜索|検索|검색/i.test(
-      `${name} ${element.getAttribute('name') ?? ''}`,
-    );
-  if (isSearch) return false;
+  const isInput = element instanceof HTMLInputElement;
+  const button =
+    isInput || element instanceof HTMLTextAreaElement ? submitButton(element.form) : null;
+  if (isSearchField(element)) {
+    // Search buttons are often just an icon.
+    return button !== null && accessibleName(button) !== '' && isConsequential(button);
+  }
   // In a message box, Enter often sends. In a form, it presses the main button.
-  if (!(element instanceof HTMLInputElement) || !element.form) return true;
-  const button = element.form.querySelector(
-    'button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]',
+  return isInput && button ? isConsequential(button) : true;
+}
+
+function submitButton(form: HTMLFormElement | null): Element | null {
+  const buttons =
+    'button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]';
+  return form?.querySelector(buttons) ?? null;
+}
+
+function isSearchField(element: Element): boolean {
+  const role = controlRole(element);
+  // Boxes with several lines are for messages, unless they say otherwise.
+  if (role === 'searchbox') return true;
+  if (!(element instanceof HTMLInputElement) && role !== 'combobox') return false;
+  return (
+    element.closest('[role="search"], search') !== null ||
+    /(?<![a-z])search(?![a-z])|חיפוש|suche|recherche|buscar|поиск|بحث|搜索|検索|검색/i.test(
+      `${accessibleName(element)} ${element.getAttribute('name') ?? ''}`,
+    )
   );
-  return button ? isConsequential(button) : true;
 }
 
 /** True when pressing this can have effects the user should agree to first. */
@@ -166,9 +183,10 @@ function isConsequential(hit: Element | null): boolean {
     const fields = [...element.form.elements];
     if (fields.some((field) => isPrivate(field, fieldValue(field) ?? ''))) return true;
   }
-  if (name === '') return role === 'button';
+  const operable = role !== 'area' || getComputedStyle(element).cursor === 'pointer';
+  if (name === '') return operable;
   // Without a role, this is some part of the page. Long texts are content rather than a button.
-  if (role === 'area' && name.length > MAX_NAME / 2) return false;
+  if (!operable && name.length > MAX_NAME / 2) return false;
   return soundsConsequential(role, name);
 }
 

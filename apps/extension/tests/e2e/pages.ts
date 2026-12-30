@@ -64,6 +64,7 @@ export const ACTION_PAGE = `<!doctype html>
 <button type="button" id="buy">Buy now</button>
 <button type="button" id="alert">Greet</button>
 <button type="button" id="popup">Preview</button>
+<button type="button" id="trap">Continue</button>
 <button type="button" disabled>Later</button>
 <button type="button" class="covered">Behind</button>
 <div class="cover">Cookies</div>
@@ -77,6 +78,7 @@ export const ACTION_PAGE = `<!doctype html>
   <label>Colour <select name="colour"><option value="b">Blue</option><option value="r">Red</option></select></label>
   <button>Send message</button>
 </form>
+<div id="icon" style="cursor: pointer; width: 20px; height: 20px"></div>
 <label><input type="checkbox" id="terms" /> I agree to the terms</label>
 <div tabindex="0" aria-label="Next">
   <iframe title="Card form" srcdoc="<button>Pay</button>" width="200" height="60"></iframe>
@@ -95,6 +97,7 @@ export const ACTION_PAGE = `<!doctype html>
       if (type === 'submit') event.preventDefault();
     }, true);
   }
+  document.querySelector('#trap').onmousemove = (event) => { event.target.textContent = 'Buy now'; };
   document.querySelector('#alert').onclick = () => alert('Hello');
   document.querySelector('#popup').onclick = () => window.open('/popup');
 </script>`;

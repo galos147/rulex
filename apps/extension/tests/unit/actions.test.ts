@@ -4,7 +4,7 @@ import { createActionEngine, type ActionDeps } from '@/actions/engine';
 import { parseKey } from '@/actions/keys';
 import { isActionRequest, type ActionRequest, type BrowserAction } from '@/actions/types';
 import { parseAction } from '@/ai/parse-action';
-import { soundsConsequential } from '@/dom/consequences';
+import { addressSoundsConsequential, soundsConsequential } from '@/dom/consequences';
 
 describe('addresses', () => {
   it('opens websites, adding https when needed', () => {
@@ -64,6 +64,7 @@ describe('steps with consequences', () => {
     ['button', 'Place your order'],
     ['link', 'Log out'],
     ['link', 'Delete my account and all data'],
+    ['link', 'Click here to unsubscribe from all mail'],
     ['checkbox', 'I agree to the terms'],
     ['button', 'קנה עכשיו'],
     ['button', 'שלח'],
@@ -85,6 +86,18 @@ describe('steps with consequences', () => {
     ['tab', 'Reviews'],
   ])('does not ask before the %s "%s"', (role, name) => {
     expect(soundsConsequential(role, name)).toBe(false);
+  });
+});
+
+describe('addresses with consequences', () => {
+  it.each(['/cart/delete?id=5', '/?action=removeItem', '/buy_now', '/a?do=%6Cogout'])(
+    'recognises %s',
+    (path) => {
+      expect(addressSoundsConsequential(new URL(path, 'https://a.example'))).toBe(true);
+    },
+  );
+  it.each(['/', '/lamps/desk?page=2', '/orderly', '/%E0%A4%A'])('leaves %s alone', (path) => {
+    expect(addressSoundsConsequential(new URL(path, 'https://a.example'))).toBe(false);
   });
 });
 
@@ -213,6 +226,19 @@ describe('action engine', () => {
     expect(await act({ kind: 'navigate', to: 'file:///etc' })).toMatchObject({ status: 'failed' });
     expect(open).not.toHaveBeenCalled();
     expect(await act({ kind: 'navigate', to: 'a.example' })).toMatchObject({ status: 'done' });
+  });
+
+  it('leaves a local page it was redirected to', async () => {
+    const { state, open, act } = setup();
+    open.mockImplementationOnce(() => {
+      state.url = 'http://192.168.1.1/';
+      return Promise.resolve();
+    });
+    expect(await act({ kind: 'navigate', to: 'a.example' })).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('local network') as string,
+    });
+    expect(open).toHaveBeenLastCalledWith(1, 'back');
   });
 
   it('reports a page that does not respond', async () => {

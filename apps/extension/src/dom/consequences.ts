@@ -30,9 +30,26 @@ const FRAGMENTS =
 /** Longer link texts are mostly headlines, where only the first words say what the link does. */
 const MAX_LINK_WORDS = 4;
 
+/** Rare in headlines and costly to miss, so these count anywhere in a link. */
+const STRONG =
+  /\b(delete|remove|erase|unsubscribe|deactivate|confirm|cancel|pay|check ?out|log ?out|sign ?out)\b/i;
+
 export function soundsConsequential(role: string, name: string): boolean {
   const words = name.split(/\s+/);
   const isHeadline = role === 'link' && words.length > MAX_LINK_WORDS;
+  if (isHeadline && STRONG.test(name)) return true;
   const text = isHeadline ? words.slice(0, 2).join(' ') : name;
   return WORDS.test(text) || FRAGMENTS.test(text);
+}
+
+/** Some sites act as soon as an address is opened, such as "/cart/delete?id=5". */
+export function addressSoundsConsequential({ pathname, search, hash }: URL): boolean {
+  let text = pathname + search + hash;
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+    // Not valid encoding; the raw text still shows plain words.
+  }
+  const words = text.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[^\p{L}\d]+/gu, ' ');
+  return soundsConsequential('address', words);
 }

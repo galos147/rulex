@@ -41,6 +41,14 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
     let lastShot: Screenshot | null = null;
     const opened = await tabs.getActiveTab().catch(() => null);
 
+    /** Sites Claude has seen something of, which it could pass on. */
+    const readHosts = new Set<string>();
+    const show = (output: ToolOutput, page: { title: string; url: string }) => {
+      const host = hostOf(page.url);
+      if (host !== null) readHosts.add(host);
+      return withTab(output, opened, page);
+    };
+
     const currentTab = async (): Promise<BrowserTab> => {
       const tab = opened && (await tabs.getTab(opened.id));
       if (!tab) throw new Error('The tab this chat was about is closed.');
@@ -67,7 +75,7 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
       const { id, url } = await currentTab();
       const host = hostOf(url);
       if (action.kind === 'navigate' && !isHistoryStep(action.to)) {
-        await permissions.requireAddress(parseAddress(action.to), host);
+        await permissions.requireAddress(parseAddress(action.to), host, readHosts);
       } else {
         if (host === null) throw new Error('RULEX can only act on regular websites.');
         await permissions.requireSite(host);
@@ -83,7 +91,7 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
         if (result.status === 'failed') throw new Error(result.message);
         if (result.status === 'done') {
           if (action.kind === 'navigate') lastShot = null;
-          return withTab(text(result.message), opened, result);
+          return show(text(result.message), result);
         }
         await permissions.requireStep(action, result.target, host ?? 'this page');
         approved = result.target;
@@ -103,11 +111,11 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
             }
             const page = await read();
             const filter = FILTERS[String(options.filter)] ?? 'visible';
-            return withTab(text(formatPage(page, filter)), opened, page);
+            return show(text(formatPage(page, filter)), page);
           }
           case 'get_page_text': {
             const page = await read();
-            return withTab(text(formatText(page)), opened, page);
+            return show(text(formatText(page)), page);
           }
           case 'screenshot': {
             const { id } = await currentTab();
@@ -123,9 +131,8 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
             lastShot = result.screenshot;
             const { mediaType, data } = result.screenshot;
             const source = { type: 'base64', media_type: mediaType, data };
-            return withTab(
+            return show(
               [{ type: 'image', source }, ...text('The part of the page that is on screen.')],
-              opened,
               result.screenshot,
             );
           }

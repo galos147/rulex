@@ -1,7 +1,7 @@
 import type { BrowserTab } from '@/context/browser-context';
 import { redactUrl } from '@/dom/sensitive';
 import { errorMessage } from '@/messaging/errors';
-import { parseAddress } from './address';
+import { isLocalAddress, parseAddress } from './address';
 import { parseKey } from './keys';
 import type {
   ActionRequest,
@@ -102,6 +102,13 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
         await mouse(tabId, 'mouseMoved', point);
         if (action.kind === 'hover') return `The pointer is over ${description}.`;
         for (let clickCount = 1; clickCount <= action.count; clickCount++) {
+          // The page may have put something else under the pointer in the meantime.
+          const again = await inspect(request, { use: 'click', target: point });
+          if ('stop' in again || again.report.description !== description) {
+            const before = clickCount > 1 ? `Clicked ${String(clickCount - 1)} times. ` : '';
+            return failed(`${before}The page changed under the pointer. Look at it again.`);
+          }
+          await checkTab(request);
           const click = { button: 'left', clickCount };
           await mouse(tabId, 'mousePressed', point, { ...click, buttons: 1 });
           await mouse(tabId, 'mouseReleased', point, click);
@@ -191,6 +198,13 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
       if (typeof outcome !== 'string') return outcome;
 
       const after = await settle(request.tabId);
+      if (request.action.kind === 'navigate' && isLocalAddress(after.url)) {
+        // Claude could read the page otherwise.
+        await deps
+          .open(request.tabId, 'back')
+          .catch(() => deps.open(request.tabId, new URL('about:blank')));
+        return failed('The address led to the local network, so RULEX left it again.');
+      }
       const newTabs = stopWatching();
       const notes = [outcome];
       if (after.loading) notes.push('The page is still loading.');

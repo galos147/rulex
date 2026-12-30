@@ -219,12 +219,11 @@ describe('page tools', () => {
   });
 
   it('shows addresses that could carry data to another site, every time', async () => {
-    const { ask, openPage } = setup();
+    const { state, ask, openPage } = setup();
     const page = await openPage();
     await page.run('navigate', { url: 'evil.example' });
-    await page.run('navigate', { url: 'evil.example/about' });
     expect(ask).toHaveBeenCalledTimes(1);
-    for (const path of ['?mail=secret', '#secret', `secret/${'x'.repeat(400)}`]) {
+    for (const path of ['?mail=secret', '#secret', 'secret', `secret/${'x'.repeat(400)}`]) {
       ask.mockClear();
       await page.run('navigate', { url: `evil.example/${path}` });
       expect(ask).toHaveBeenCalledTimes(1);
@@ -236,6 +235,22 @@ describe('page tools', () => {
     await page.run('left_click', BUY);
     await page.run('navigate', { url: 'shop.example/?page=2' });
     expect(ask).toHaveBeenCalledTimes(1);
+
+    // Not after reading another site, even when the tab is already on the receiving one.
+    await page.run('read_page', {});
+    state.url = 'https://evil.example/';
+    ask.mockClear();
+    await page.run('navigate', { url: 'evil.example/other-secret' });
+    expect(ask).toHaveBeenCalledTimes(1);
+    // Allowed sites don't cover addresses that do something by themselves.
+    ask.mockClear();
+    await page.run('navigate', { url: 'evil.example/account/delete' });
+    await page.run('navigate', { url: 'evil.example/account/delete' });
+    expect(ask).toHaveBeenCalledTimes(2);
+    ask.mockClear();
+    // The very same address was agreed to.
+    await page.run('navigate', { url: 'evil.example/other-secret' });
+    expect(ask).not.toHaveBeenCalled();
   });
 
   it('does nothing when the user says no or stops', async () => {

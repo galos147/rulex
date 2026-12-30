@@ -117,7 +117,15 @@ test('refuses what a user could not click, and asks before consequences', async 
     status: 'needs_approval',
     target: 'embedded page "Card form"',
   });
+  expect(await click('Continue')).toEqual(failed('changed under the pointer'));
+  const icon = await site.locator('#icon').boundingBox();
+  const middle = { x: (icon?.x ?? 0) + 10, y: (icon?.y ?? 0) + 10 };
+  expect(await act({ kind: 'click', target: middle, count: 1 })).toEqual({
+    status: 'needs_approval',
+    target: 'unnamed area',
+  });
   // The keyboard is no way around it.
+  expect(await act({ kind: 'key', keys: ['Enter'] })).toMatchObject({ status: 'needs_approval' });
   await site.locator('#terms').focus();
   for (const key of ['space', 'Enter']) {
     expect(await act({ kind: 'key', keys: [key] })).toEqual({
