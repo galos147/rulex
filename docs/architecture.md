@@ -37,7 +37,7 @@ Hidden fields and invisible text are left out, secrets in addresses are masked, 
 read. Detection relies on field types, autocomplete hints and common names in several languages, so a
 private field with an unusual name can be missed.
 
-**Not read yet:** the contents of frames, closed shadow roots, and text drawn on a canvas. Screenshots
+**Not read yet:** the contents of frames and text drawn on a canvas. Screenshots
 (Phase 4) cover part of this.
 
 ## Screenshots
@@ -53,8 +53,8 @@ private field with an unusual name can be missed.
   positions it returns. `fitForClaude()` applies the same rule first, and `toViewportPoint()` converts
   a position in the image to the page.
 - **Private fields are blacked out**, using the same rules as page reading. The content script
-  also runs in embedded frames; if any frame holds private data or can't be checked, all visible
-  frames are covered.
+  also runs in embedded frames; `frame-safety.ts` covers each visible frame that holds private data or
+  can't be checked.
 
 Only RULEX's own pages can request a capture. Content scripts are refused.
 

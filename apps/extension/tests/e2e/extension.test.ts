@@ -466,6 +466,40 @@ test('covers frames from other sites only when they hold private data', async ()
   expect(await colorsAt(await captureImage(tabId), points)).toEqual(['black', 'black']);
 });
 
+test('covers private fields in closed shadow roots', async () => {
+  const site = await context.newPage();
+  await site.goto(siteUrl);
+  await site.evaluate(() => {
+    const host = document.createElement('div');
+    host.style.cssText = 'position: absolute; left: 100px; top: 200px';
+    document.body.append(host);
+    host.attachShadow({ mode: 'closed' }).innerHTML =
+      '<input name="cvv" value="123" style="width: 200px; height: 30px">';
+  });
+  const image = await captureImage(await tabIdOf(''));
+  expect(await colorsAt(image, [{ x: 200, y: 215 }])).toEqual(['black']);
+});
+
+test('covers a frame that cannot be checked, and only that one', async () => {
+  const site = await context.newPage();
+  await site.goto(siteUrl);
+  await site.evaluate(() => {
+    // Chrome keeps RULEX out of its own error pages.
+    document.body.innerHTML = `
+      <iframe src="/marks" style="position:absolute;left:0;top:100px;width:300px;height:200px;border:0"></iframe>
+      <iframe src="http://127.0.0.1:1/" style="position:absolute;left:400px;top:100px;width:310px;height:210px"></iframe>
+      <iframe src="http://127.0.0.1:1/" style="width:0;height:0;border:0"></iframe>`;
+  });
+  await site.waitForTimeout(500);
+  const image = await captureImage(await tabIdOf(''));
+  const points = [
+    { x: 50, y: 140 },
+    { x: 410, y: 110 },
+    { x: 700, y: 305 },
+  ];
+  expect(await colorsAt(image, points)).toEqual(['red', 'black', 'black']);
+});
+
 test('captures the requested tab, repeatedly, even in the background', async () => {
   const marks = await context.newPage();
   await marks.goto(`${siteUrl}marks`);

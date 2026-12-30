@@ -18,9 +18,19 @@ export function clean(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
+/** Chrome lets content scripts see closed shadow roots too; other environments have only open ones. */
+export function shadowRootOf(element: Element): ShadowRoot | null {
+  const { chrome } = globalThis as {
+    chrome?: { dom?: { openOrClosedShadowRoot?: (element: Element) => ShadowRoot | null } };
+  };
+  const find = chrome?.dom?.openOrClosedShadowRoot;
+  return find && element instanceof HTMLElement ? find(element) : element.shadowRoot;
+}
+
 /** Child nodes as rendered: shadow content instead of light children, slots filled in. */
 export function renderedChildren(element: Element): Iterable<Node> {
-  if (element.shadowRoot) return element.shadowRoot.childNodes;
+  const shadow = shadowRootOf(element);
+  if (shadow) return shadow.childNodes;
   if (element.tagName === 'SLOT') {
     const assigned = (element as HTMLSlotElement).assignedNodes();
     if (assigned.length > 0) return assigned;

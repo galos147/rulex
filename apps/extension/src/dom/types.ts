@@ -66,6 +66,13 @@ export interface PageSnapshot {
   truncated: boolean;
 }
 
+export interface EmbeddedFrame {
+  rect: Rect;
+  /** Size of the area inside the border, which is the size of the document it shows. */
+  width: number;
+  height: number;
+}
+
 /** What a screenshot needs to know about the page. */
 export interface PrivateAreas {
   url: string;
@@ -83,7 +90,7 @@ export interface PrivateAreas {
   /** Filled-in private fields on screen, to be covered in the image. */
   areas: Rect[];
   /** Embedded frames on screen. Their contents have to be checked from inside each frame. */
-  frames: Rect[];
+  frames: EmbeddedFrame[];
 }
 
 export function isPrivateAreas(value: unknown): value is PrivateAreas {
@@ -96,11 +103,19 @@ export function isPrivateAreas(value: unknown): value is PrivateAreas {
     typeof value.viewport.height === 'number' &&
     typeof value.viewport.pixelRatio === 'number' &&
     typeof value.viewport.pinchZoom === 'number' &&
-    [value.areas, value.frames].every(
-      (rects) =>
-        Array.isArray(rects) && rects.every((rect) => isRecord(rect) && typeof rect.x === 'number'),
-    )
+    isListOf(value.areas, isRect) &&
+    isListOf(value.frames, (frame) => isRecord(frame) && isRect(frame.rect))
   );
+}
+
+function isRect(value: unknown): boolean {
+  return (
+    isRecord(value) && ['x', 'y', 'width', 'height'].every((k) => typeof value[k] === 'number')
+  );
+}
+
+function isListOf(value: unknown, isItem: (item: unknown) => boolean): boolean {
+  return Array.isArray(value) && value.every(isItem);
 }
 
 /** Checks the outer shape; the sender is always RULEX's own content script. */

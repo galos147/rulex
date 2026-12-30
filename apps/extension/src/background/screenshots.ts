@@ -7,10 +7,12 @@ import { isRecord } from '@/guards';
 import { sendRequest } from '@/messaging/client';
 import { createRequest } from '@/messaging/protocol';
 import { encodeForClaude } from '@/screenshot/encode';
+import { framesToCover } from '@/screenshot/frame-safety';
 import { pngSize } from '@/screenshot/image-size';
 import { createScreenshotEngine, type ScreenshotEngine } from '@/screenshot/engine';
 
 const SETTLE_MS = 150;
+const FRAME_TIMEOUT_MS = 700;
 
 /** Connects the screenshot engine to Chrome. */
 export function createChromeScreenshots(sessions: DebuggerSessions): ScreenshotEngine {
@@ -35,37 +37,41 @@ export function createChromeScreenshots(sessions: DebuggerSessions): ScreenshotE
   });
 }
 
-/**
- * Private areas of the whole tab. A frame can't tell where it is on the page, so when any frame holds
- * private data, or can't be checked, every visible frame is covered.
- */
+/** Private areas of the whole tab, including embedded frames that must be covered. */
 async function findPrivateAreas(tabId: number): Promise<PrivateAreas> {
-  const page = await areasInFrame(tabId, 0);
+  const page = await askFrame(tabId, 0);
   if (page.frames.length === 0) return page;
-  const mustCover = await framesHoldPrivateData(tabId).catch(() => true);
-  return mustCover ? { ...page, areas: [...page.areas, ...page.frames] } : page;
+  const documents = await askEmbeddedFrames(tabId);
+  return { ...page, areas: [...page.areas, ...framesToCover(page, documents)] };
 }
 
-async function framesHoldPrivateData(tabId: number): Promise<boolean> {
+/** The answers of all frames that gave one in time. */
+async function askEmbeddedFrames(tabId: number): Promise<PrivateAreas[]> {
   // Running a trivial script everywhere is how to list frames without another permission.
-  const frames = await browser.scripting.executeScript({
+  const listing = browser.scripting.executeScript({
     target: { tabId, allFrames: true },
     func: () => true,
   });
-  const checks = await Promise.all(
+  const frames = await withinFrameLimit(listing, []);
+  const answers = await Promise.all(
     frames
       .filter(({ frameId }) => frameId !== 0)
-      .map(({ frameId }) =>
-        areasInFrame(tabId, frameId).then(
-          ({ areas }) => areas.length > 0,
-          () => true,
-        ),
-      ),
+      .map(({ frameId }) => withinFrameLimit(askFrame(tabId, frameId), null)),
   );
-  return checks.includes(true);
+  return answers.filter((answer) => answer !== null);
 }
 
-async function areasInFrame(tabId: number, frameId: number): Promise<PrivateAreas> {
+/** Uses the fallback when a frame fails or is too slow, so one frame can't block a screenshot. */
+function withinFrameLimit<T, F>(work: Promise<T>, fallback: F): Promise<T | F> {
+  return Promise.race([
+    work.catch(() => fallback),
+    new Promise<F>((resolve) => {
+      setTimeout(resolve, FRAME_TIMEOUT_MS, fallback);
+    }),
+  ]);
+}
+
+async function askFrame(tabId: number, frameId: number): Promise<PrivateAreas> {
   const reply = await sendRequest(createRequest('content/private-areas'), (request) =>
     browser.tabs.sendMessage(tabId, request, { frameId }),
   );

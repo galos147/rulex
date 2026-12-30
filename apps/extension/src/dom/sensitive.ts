@@ -1,4 +1,5 @@
 import { accessibleName } from './accessibility';
+import { shadowRootOf } from './text';
 
 const AUTOCOMPLETE = /^(cc-.+|one-time-code|(current|new)-password)$/;
 
@@ -64,6 +65,7 @@ export function watchPasswordFields(document: Document): () => void {
       }
     }
   });
+  const watched = new WeakSet<ShadowRoot>();
   const watch = (root: Document | ShadowRoot) => {
     observer.observe(root, {
       subtree: true,
@@ -74,15 +76,30 @@ export function watchPasswordFields(document: Document): () => void {
     root.querySelectorAll('*').forEach(watchOwnShadowRoot);
   };
   const watchOwnShadowRoot = (element: Element) => {
-    if (element.shadowRoot) watch(element.shadowRoot);
+    const shadow = shadowRootOf(element);
+    if (!shadow || watched.has(shadow)) return;
+    watched.add(shadow);
+    watch(shadow);
   };
   const watchShadowRoots = (node: Node) => {
     if (!(node instanceof Element)) return;
     watchOwnShadowRoot(node);
     node.querySelectorAll('*').forEach(watchOwnShadowRoot);
   };
+  // Nothing announces a shadow root added to an existing element. Typing needs focus first, so
+  // follow the focus down to the real field.
+  const followFocus = () => {
+    let focused = document.activeElement;
+    while (focused) {
+      if (isPassword(focused)) passwordFields.add(focused);
+      watchOwnShadowRoot(focused);
+      focused = shadowRootOf(focused)?.activeElement ?? null;
+    }
+  };
+  document.addEventListener('focusin', followFocus, true);
   watch(document);
   return () => {
+    document.removeEventListener('focusin', followFocus, true);
     observer.disconnect();
   };
 }

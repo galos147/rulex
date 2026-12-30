@@ -85,6 +85,20 @@ describe('watchPasswordFields', () => {
     stop();
   });
 
+  it('finds a shadow root added to an existing element once its field gets focus', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const stop = watchPasswordFields(document);
+    const input = document.createElement('input');
+    input.type = 'password';
+    host.attachShadow({ mode: 'open' }).append(input);
+    input.focus();
+    input.type = 'text';
+    await Promise.resolve();
+    expect(isSensitiveField(input)).toBe(true);
+    stop();
+  });
+
   it('remembers any field it once saw as a password', () => {
     const input = field('<input type="password">');
     isSensitiveField(input);
