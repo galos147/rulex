@@ -10,6 +10,7 @@ const view: PrivateAreas = {
   viewport: { width: 800, height: 600, scrollX: 0, scrollY: 0, pixelRatio: 1.5, pinchZoom: 1 },
   areas: [{ x: 1, y: 2, width: 3, height: 4 }],
   frames: [],
+  path: [],
 };
 
 function setup(overrides: Partial<ScreenshotDeps> = {}) {

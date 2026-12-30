@@ -480,6 +480,37 @@ test('covers private fields in closed shadow roots', async () => {
   expect(await colorsAt(image, [{ x: 200, y: 215 }])).toEqual(['black']);
 });
 
+test('tells apart equal frames, also nested and from other sites', async () => {
+  const site = await context.newPage();
+  await site.goto(siteUrl);
+  await site.evaluate(
+    (otherSite) => {
+      const frames = ['/marks', `${otherSite}checkout`, `${otherSite}marks`].map(
+        (src, i) =>
+          `<iframe src="${src}" style="position:absolute;left:${String(i * 310)}px;top:100px;width:300px;height:400px;border:0"></iframe>`,
+      );
+      document.body.innerHTML = frames.join('');
+    },
+    siteUrl.replace('127.0.0.1', 'localhost'),
+  );
+  // The checkout frame holds another frame, which holds the card field.
+  const card = site
+    .frameLocator('iframe >> nth=1')
+    .frameLocator('iframe')
+    .getByLabel('Card number');
+  await card.waitFor();
+  await site.frameLocator('iframe >> nth=2').getByLabel('Card number').waitFor();
+  const tabId = await tabIdOf('');
+  const points = [
+    { x: 50, y: 140 },
+    { x: 410, y: 200 },
+    { x: 670, y: 140 },
+  ];
+  expect(await colorsAt(await captureImage(tabId), points)).toEqual(['red', 'red', 'red']);
+  await card.fill('4242 4242 4242 4242');
+  expect(await colorsAt(await captureImage(tabId), points)).toEqual(['red', 'black', 'red']);
+});
+
 test('covers a frame that cannot be checked, and only that one', async () => {
   const site = await context.newPage();
   await site.goto(siteUrl);

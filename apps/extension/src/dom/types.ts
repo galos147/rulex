@@ -68,10 +68,8 @@ export interface PageSnapshot {
 
 export interface EmbeddedFrame {
   rect: Rect;
-  /** Size of the area inside the border, which is the size of the document it shows. */
-  width: number;
-  height: number;
-  onScreen: boolean;
+  /** Position among the frames of its document, or null when the browser doesn't list it. */
+  index: number | null;
 }
 
 /** What a screenshot needs to know about the page. */
@@ -88,9 +86,11 @@ export interface PrivateAreas {
     /** 1 unless the user zoomed in with a pinch gesture, which moves everything on screen. */
     pinchZoom: number;
   };
+  /** Position in the frame tree: empty for the page itself, null when it can't be determined. */
+  path: number[] | null;
   /** Filled-in private fields on screen, to be covered in the image. */
   areas: Rect[];
-  /** Embedded frames that have a size, on screen or not. Their contents have to be checked from inside each frame. */
+  /** Embedded frames on screen. Their contents have to be checked from inside each frame. */
   frames: EmbeddedFrame[];
 }
 
@@ -104,8 +104,15 @@ export function isPrivateAreas(value: unknown): value is PrivateAreas {
     typeof value.viewport.height === 'number' &&
     typeof value.viewport.pixelRatio === 'number' &&
     typeof value.viewport.pinchZoom === 'number' &&
+    (value.path === null || isListOf(value.path, Number.isInteger)) &&
     isListOf(value.areas, isRect) &&
-    isListOf(value.frames, (frame) => isRecord(frame) && isRect(frame.rect))
+    isListOf(
+      value.frames,
+      (frame) =>
+        isRecord(frame) &&
+        isRect(frame.rect) &&
+        (frame.index === null || Number.isInteger(frame.index)),
+    )
   );
 }
 

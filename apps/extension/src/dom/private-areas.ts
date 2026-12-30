@@ -27,9 +27,8 @@ export function findPrivateAreas(): PrivateAreas {
       })
       .filter(isOnScreen)
       .map((field) => roundRect(field.getBoundingClientRect())),
-    frames: findAll(document, FRAMES)
-      .map(describeFrame)
-      .filter(({ width, height }) => width > 0 && height > 0),
+    frames: findAll(document, FRAMES).filter(isFrame).filter(isOnScreen).map(describeFrame),
+    path: framePath(),
   };
 }
 
@@ -38,16 +37,37 @@ function isOnScreen(element: Element): boolean {
   return box.width > 0 && box.height > 0 && isInViewport(box);
 }
 
+/** An <object> can also be a plain image or fallback content. */
+function isFrame(element: Element): boolean {
+  return !(element instanceof HTMLObjectElement) || element.contentWindow !== null;
+}
+
 function describeFrame(element: Element): EmbeddedFrame {
-  const style = getComputedStyle(element);
-  const padding = (...sides: string[]) =>
-    sides.reduce((sum, side) => sum + parseFloat(style.getPropertyValue(`padding-${side}`)), 0);
+  const view = 'contentWindow' in element ? (element.contentWindow as Window | null) : null;
   return {
     rect: roundRect(element.getBoundingClientRect()),
-    width: element.clientWidth - padding('left', 'right'),
-    height: element.clientHeight - padding('top', 'bottom'),
-    onScreen: isOnScreen(element),
+    index: view && indexIn(window, view),
   };
+}
+
+/** Browsers allow comparing windows and listing frames even across sites. */
+function indexIn(parent: Window, child: Window): number | null {
+  for (let index = 0; index < parent.length; index++) {
+    if (parent[index] === child) return index;
+  }
+  return null;
+}
+
+function framePath(): number[] | null {
+  const path: number[] = [];
+  let current: Window = window;
+  while (current !== current.parent) {
+    const index = indexIn(current.parent, current);
+    if (index === null) return null;
+    path.unshift(index);
+    current = current.parent;
+  }
+  return path;
 }
 
 /** Includes elements inside shadow roots. */
