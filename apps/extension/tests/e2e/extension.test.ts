@@ -3,6 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { browser } from 'wxt/browser';
+import type { ControlInfo, PageSnapshot } from '@/dom/types';
+import { SHOP_PAGE, SIMPLE_PAGE } from './pages';
 
 // Available inside extension pages, where the evaluate callbacks run.
 declare const chrome: typeof browser;
@@ -17,9 +19,9 @@ let extensionId: string;
 let extensionTab: Page;
 
 test.beforeEach(async () => {
-  server = createServer((_request, response) => {
-    response.setHeader('content-type', 'text/html');
-    response.end('<!doctype html><title>Test site</title><h1>Test site</h1>');
+  server = createServer((request, response) => {
+    response.setHeader('content-type', 'text/html; charset=utf-8');
+    response.end(request.url?.startsWith('/shop') ? SHOP_PAGE : SIMPLE_PAGE);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   siteUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/`;
@@ -66,8 +68,8 @@ test('installs as Manifest V3 with only the expected permissions', async () => {
   const manifest = await extensionTab.evaluate(() => chrome.runtime.getManifest());
   expect(manifest.manifest_version).toBe(3);
   expect(manifest.name).toBe('RULEX');
-  expect(manifest.permissions).toEqual(['sidePanel', 'storage']);
-  expect(manifest.host_permissions).toBeUndefined();
+  expect(manifest.permissions).toEqual(['sidePanel', 'storage', 'scripting']);
+  expect(manifest.host_permissions).toEqual(['http://*/*', 'https://*/*']);
 });
 
 test('starts the service worker and links the toolbar icon to the panel', async () => {
@@ -89,24 +91,26 @@ test('opens the side panel and follows the active tab', async () => {
   await openSidePanel();
   await expect.poll(sidePanelCount).toBe(1);
   await expect.poll(() => panelState('agent-status')).toBe('offline');
-  await expect.poll(() => panelState('page-status')).toBe('connected');
+  await expect.poll(() => panelState('page-status')).toBe('available');
 
   // Same tab, restricted page.
   await site.goto('chrome://version');
-  await expect.poll(() => panelState('page-status')).toBe('unavailable');
+  await expect.poll(() => panelState('page-status')).toBe('restricted');
 
   // Back to a site, then switch tabs.
   await site.goto(siteUrl);
-  await expect.poll(() => panelState('page-status')).toBe('connected');
+  await expect.poll(() => panelState('page-status')).toBe('available');
   await extensionTab.bringToFront();
-  await expect.poll(() => panelState('page-status')).toBe('unavailable');
+  await expect.poll(() => panelState('page-status')).toBe('restricted');
 });
 
 test('explains when the current page cannot be reached', async () => {
   // Here the active tab is an extension page, which has no content script.
   await expect(extensionTab.getByTestId('page-status')).toHaveText('Page not available');
   await extensionTab.getByRole('button', { name: 'Settings' }).click();
-  await expect(extensionTab.getByTestId('page-connection')).toContainText('Reload the page');
+  await expect(extensionTab.getByTestId('page-connection')).toContainText(
+    'Switch to a regular website',
+  );
 });
 
 test('keeps chats and settings after the panel is reopened', async () => {
@@ -152,4 +156,146 @@ test('saves a shortcut and inserts it by typing a slash', async () => {
   await extensionTab.screenshot({ path: 'test-results/slash-menu.png' });
   await input.press('Enter');
   await expect(input).toHaveValue('Compare the products here');
+});
+
+/** Asks the content script directly, the way the browser context does. */
+async function readSite(site: Page): Promise<PageSnapshot> {
+  await site.bringToFront();
+  const reply = await extensionTab.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const request = { channel: 'rulex', type: 'content/read-page' };
+    return (await chrome.tabs.sendMessage(tab?.id ?? -1, request)) as unknown;
+  });
+  expect(reply).toMatchObject({ ok: true });
+  return (reply as { data: PageSnapshot }).data;
+}
+
+function control(page: PageSnapshot, name: string): ControlInfo | undefined {
+  return page.nodes.find(
+    (node): node is ControlInfo => node.kind === 'control' && node.name === name,
+  );
+}
+
+test('reads the content and controls of a page', async () => {
+  const site = await context.newPage();
+  await site.goto(`${siteUrl}shop?q=lamp&session_id=abc123`);
+  await site.getByLabel('Email').fill('ann@example.test');
+  const page = await readSite(site);
+
+  expect(page).toMatchObject({ title: 'Lamp shop', language: 'en', truncated: false });
+  expect(page.url).toBe(`${siteUrl}shop?q=lamp&session_id=REDACTED`);
+  expect(page.nodes.slice(0, 3)).toMatchObject([
+    { kind: 'heading', level: 1, text: 'Desk lamps' },
+    { kind: 'text', text: 'Read our' },
+    { kind: 'control', role: 'link', name: 'returns policy', href: `${siteUrl}returns` },
+  ]);
+  expect(control(page, 'Email')).toMatchObject({ role: 'textbox', value: 'ann@example.test' });
+  expect(control(page, 'Gift wrap')).toMatchObject({ role: 'checkbox', checked: true });
+  expect(control(page, 'Colour')).toMatchObject({ value: 'Red', options: ['Blue', 'Red'] });
+  expect(control(page, 'Sold out')).toMatchObject({ role: 'button', disabled: true });
+  expect(control(page, 'Details')).toMatchObject({ role: 'button', expanded: false });
+  expect(control(page, 'Open card')).toMatchObject({ role: 'clickable' });
+  expect(control(page, 'Shadow button')).toMatchObject({ role: 'button' });
+  expect(control(page, 'Under the banner')).toMatchObject({ inViewport: true, covered: true });
+  expect(control(page, 'Far below')).toMatchObject({ inViewport: false });
+
+  const email = control(page, 'Email');
+  const box = await site.getByLabel('Email').boundingBox();
+  expect(email?.rect.x).toBeCloseTo(box?.x ?? -1, -0.5);
+  expect(email?.rect.y).toBeCloseTo(box?.y ?? -1, -0.5);
+
+  const again = await readSite(site);
+  expect(control(again, 'Email')?.ref).toBe(email?.ref);
+});
+
+test('leaves out private values and invisible text', async () => {
+  const site = await context.newPage();
+  await site.goto(`${siteUrl}shop`);
+  await site.getByLabel('Password').fill('hunter2-secret');
+  await site.getByLabel('Card number').fill('4000 0000 0000 0002');
+  await site.getByLabel('Notes').fill('4242424242424242');
+  const page = await readSite(site);
+  expect(control(page, 'Password')).toMatchObject({ sensitive: true, filled: true });
+  expect(control(page, 'Card number')).toMatchObject({ sensitive: true, filled: true });
+  expect(control(page, 'Notes')).toMatchObject({ sensitive: true, filled: true });
+
+  const everything = JSON.stringify(page);
+  for (const secret of ['hunter2', '4000 0000', '42424242', 'csrf-value', 'HIDDEN']) {
+    expect(everything).not.toContain(secret);
+  }
+});
+
+test('shortens a huge page, keeps what is on screen, and stays quick', async () => {
+  const site = await context.newPage();
+  await site.goto(`${siteUrl}shop`);
+  await site.evaluate(() => {
+    const rows = Array.from(
+      { length: 5000 },
+      (_, i) => `<p>Row ${String(i)} <a href="/r">Open</a></p>`,
+    );
+    document.body.insertAdjacentHTML('beforeend', rows.join(''));
+    scrollTo(0, document.body.scrollHeight);
+  });
+  const started = Date.now();
+  const page = await readSite(site);
+  expect(Date.now() - started).toBeLessThan(3000);
+  expect(page.truncated).toBe(true);
+  expect(JSON.stringify(page.nodes).length).toBeLessThan(90_000);
+  expect(page.nodes.some((node) => node.kind === 'text' && node.text === 'Row 4999')).toBe(true);
+});
+
+test('follows navigation, including pages that change without loading', async () => {
+  const site = await context.newPage();
+  await site.goto(siteUrl);
+  await extensionTab.getByTestId('page-status').dispatchEvent('click');
+  const panel = extensionTab.getByRole('main');
+  await expect(panel).toContainText('Test site');
+  await site.goto(`${siteUrl}shop`);
+  await expect(panel).toContainText('Desk lamps');
+  await site.evaluate(() => {
+    history.pushState({}, '', '/shop/basket');
+    document.title = 'Basket';
+    document.body.innerHTML = '<h1>Your basket</h1>';
+  });
+  await expect(panel).toContainText('/shop/basket');
+  await expect(panel).toContainText('Your basket');
+});
+
+test('works in a tab that was open before RULEX started', async () => {
+  const site = await context.newPage();
+  await site.goto(siteUrl);
+  // Turning the extension off and on disconnects the script already in the page.
+  const manager = await context.newPage();
+  await manager.goto('chrome://extensions');
+  for (const isEnabled of [false, true]) {
+    await manager.evaluate(([id, enabled]) => chrome.management.setEnabled(id, enabled), [
+      extensionId,
+      isEnabled,
+    ] as const);
+  }
+  await expect(async () => {
+    extensionTab = await context.newPage();
+    await extensionTab.goto(`chrome-extension://${extensionId}/sidepanel.html`, { timeout: 2000 });
+  }).toPass();
+  await site.bringToFront();
+  await expect(extensionTab.getByTestId('page-status')).toHaveText('Test site');
+  expect((await readSite(site)).title).toBe('Test site');
+});
+
+test('keeps saved chats out of reach of content scripts', async () => {
+  const site = await context.newPage();
+  await site.goto(siteUrl);
+  const outcome = await extensionTab.evaluate(async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [injected] = await chrome.scripting.executeScript({
+      target: { tabId: tab?.id ?? -1 },
+      func: () =>
+        chrome.storage.local.get(null).then(
+          () => 'readable',
+          () => 'blocked',
+        ),
+    });
+    return injected?.result;
+  });
+  expect(outcome).toBe('blocked');
 });

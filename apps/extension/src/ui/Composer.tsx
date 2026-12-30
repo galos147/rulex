@@ -97,6 +97,7 @@ export function Composer(props: ComposerProps) {
         <textarea
           ref={input}
           rows={1}
+          dir="auto"
           aria-label="Message RULEX"
           aria-controls={highlighted ? menuId : undefined}
           aria-activedescendant={highlighted ? optionId(menuId, selected) : undefined}

@@ -4,6 +4,8 @@ import '@/styles/global.css';
 import { createChatController } from '@/chat/controller';
 import { createConversationStore } from '@/chat/conversation-store';
 import { unconnectedService } from '@/chat/service';
+import { createBrowserContext } from '@/context/browser-context';
+import { chromeTabs } from '@/context/chrome-tabs';
 import { createSettingsController } from '@/settings/controller';
 import { createShortcutsController } from '@/shortcuts/controller';
 import { localArea } from '@/storage/local-area';
@@ -20,14 +22,22 @@ const chat = createChatController({
 });
 const settings = createSettingsController(localArea);
 const shortcuts = createShortcutsController(localArea);
+const context = createBrowserContext(chromeTabs);
 void chat.load();
 void settings.load();
 void shortcuts.load();
+context.start();
 
 createRoot(root).render(
   <StrictMode>
     <ErrorBoundary>
-      <App chat={chat} settings={settings} shortcuts={shortcuts} platform={chromePlatform} />
+      <App
+        chat={chat}
+        settings={settings}
+        shortcuts={shortcuts}
+        context={context}
+        platform={chromePlatform}
+      />
     </ErrorBoundary>
   </StrictMode>,
 );

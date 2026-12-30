@@ -1,4 +1,4 @@
-import type { ConnectionStatus } from './useConnectionStatus';
+import type { ContextState } from '@/context/browser-context';
 
 export type AgentState = 'offline' | 'ready' | 'working' | 'failed';
 
@@ -9,27 +9,47 @@ const AGENT: Record<AgentState, { text: string; dot: string }> = {
   failed: { text: 'Last request failed', dot: 'bg-danger' },
 };
 
-const PAGE: Record<ConnectionStatus['state'], string> = {
-  loading: 'Checking page…',
-  connected: 'Page connected',
-  unavailable: 'Page not available',
-  error: 'Page check failed',
-};
+interface AgentStatusProps {
+  agent: AgentState;
+  page: ContextState;
+  onOpenPage: () => void;
+}
 
-export function AgentStatus({ agent, page }: { agent: AgentState; page: ConnectionStatus }) {
+export function AgentStatus({ agent, page, onOpenPage }: AgentStatusProps) {
   const { text, dot } = AGENT[agent];
   return (
     <div className="shrink-0 text-xs text-muted">
       <div className="flex items-center gap-2 px-4 pb-2" role="status">
         <span aria-hidden="true" className={`size-1.5 rounded-full ${dot}`} />
-        <span data-testid="agent-status" data-state={agent}>
+        <span className="shrink-0" data-testid="agent-status" data-state={agent}>
           {text}
         </span>
-        <span className="ml-auto" data-testid="page-status" data-state={page.state}>
-          {PAGE[page.state]}
-        </span>
+        <button
+          type="button"
+          dir="auto"
+          title="See what RULEX reads on this page"
+          data-testid="page-status"
+          data-state={page.status}
+          onClick={onOpenPage}
+          className="ml-auto min-w-0 truncate rounded underline decoration-line underline-offset-4 hover:text-ink"
+        >
+          {pageLabel(page)}
+        </button>
       </div>
       <div className={`signal ${agent === 'working' ? 'signal-active' : ''}`} />
     </div>
   );
+}
+
+function pageLabel(page: ContextState): string {
+  switch (page.status) {
+    case 'loading':
+      return page.tab?.title ?? 'Loading page…';
+    case 'available':
+      return page.tab.title ?? 'Current page';
+    case 'restricted':
+      return 'Page not available';
+    case 'error':
+      return 'Page check failed';
+  }
 }

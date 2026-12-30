@@ -1,40 +1,41 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ChatController } from '@/chat/controller';
+import type { BrowserContext, ContextState } from '@/context/browser-context';
 import type { Result } from '@/messaging/protocol';
 import type { SettingsController } from '@/settings/controller';
 import type { ShortcutsController } from '@/shortcuts/controller';
 import { ChatView } from './ChatView';
 import { ChatHeader, PageHeader } from './Header';
 import { HistoryView } from './HistoryView';
+import { PageView } from './PageView';
 import { SettingsView } from './SettingsView';
 import { ShortcutsView } from './ShortcutsView';
-import { useConnectionStatus } from './useConnectionStatus';
+import { useConnectionStatus, type ConnectionStatus } from './useConnectionStatus';
 
-/** What the interface needs from Chrome. Functions must be stable. */
+/** What else the interface needs from Chrome. Functions must be stable. */
 export interface Platform {
   version: string;
   checkBackground: () => Promise<Result<unknown>>;
-  checkPage: () => Promise<Result<unknown>>;
-  onPageChange: (listener: () => void) => () => void;
 }
 
 interface AppProps {
   chat: ChatController;
   settings: SettingsController;
   shortcuts: ShortcutsController;
+  context: BrowserContext;
   platform: Platform;
 }
 
 const never = () => () => undefined;
 
-export function App({ chat, settings, shortcuts, platform }: AppProps) {
-  const [view, setView] = useState<'chat' | 'history' | 'settings' | 'shortcuts'>('chat');
+export function App({ chat, settings, shortcuts, context, platform }: AppProps) {
+  const [view, setView] = useState<'chat' | 'history' | 'settings' | 'shortcuts' | 'page'>('chat');
   const [draft, setDraft] = useState('');
   const chatState = useSyncExternalStore(chat.subscribe, chat.getState);
   const preferences = useSyncExternalStore(settings.subscribe, settings.getState);
   const shortcutsState = useSyncExternalStore(shortcuts.subscribe, shortcuts.getState);
   const background = useConnectionStatus(platform.checkBackground, never);
-  const page = useConnectionStatus(platform.checkPage, platform.onPageChange);
+  const page = useSyncExternalStore(context.subscribe, context.getState);
 
   const showChat = () => {
     setView('chat');
@@ -81,6 +82,9 @@ export function App({ chat, settings, shortcuts, platform }: AppProps) {
               showShortcuts();
             }}
             page={page}
+            onOpenPage={() => {
+              setView('page');
+            }}
             draft={draft}
             onDraftChange={setDraft}
           />
@@ -108,7 +112,7 @@ export function App({ chat, settings, shortcuts, platform }: AppProps) {
             onChange={settings.update}
             onManageShortcuts={showShortcuts}
             background={background}
-            page={page}
+            page={toConnection(page)}
             version={platform.version}
             chatCount={chatState.conversations.length}
             onDeleteAll={chat.removeAll}
@@ -125,6 +129,25 @@ export function App({ chat, settings, shortcuts, platform }: AppProps) {
           />
         </>
       )}
+      {view === 'page' && (
+        <>
+          <PageHeader title="Current page" onBack={showChat} />
+          <PageView context={context} state={page} />
+        </>
+      )}
     </main>
   );
+}
+
+function toConnection(page: ContextState): ConnectionStatus {
+  switch (page.status) {
+    case 'loading':
+      return { state: 'loading' };
+    case 'available':
+      return { state: 'connected' };
+    case 'restricted':
+      return { state: 'unavailable' };
+    case 'error':
+      return { state: 'error', message: page.message };
+  }
 }

@@ -68,7 +68,7 @@ export function SettingsView(props: SettingsViewProps) {
             status={page}
             unavailable={{
               text: 'Not available on this page',
-              hint: 'Reload the page, or switch to a regular website. Chrome blocks extensions on its own pages.',
+              hint: 'Chrome protects its own pages and the Web Store. Switch to a regular website.',
             }}
           />
         </ul>

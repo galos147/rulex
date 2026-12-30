@@ -2,8 +2,9 @@
 
 A Chrome extension that will become an autonomous visual browser agent. It is built in phases.
 
-**Status: Phase 2, interface.** The side panel has the chat, history, shortcuts and settings screens. Chats are
-saved on the device. No AI is connected yet, so RULEX does not reply, and it cannot control the
+**Status: Phase 3, browser context.** The side panel has the chat, history, shortcuts and settings screens. Chats are
+saved on the device. RULEX can read the active tab; select the page title under the header to see
+exactly what it reads. No AI is connected yet, so RULEX does not reply, and it cannot control the
 browser.
 
 ## Setup

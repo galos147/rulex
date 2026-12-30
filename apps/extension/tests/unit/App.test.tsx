@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createChatController } from '@/chat/controller';
 import { createConversationStore } from '@/chat/conversation-store';
 import { unconnectedService, type ChatService } from '@/chat/service';
+import { createBrowserContext, type TabGateway } from '@/context/browser-context';
 import { createSettingsController } from '@/settings/controller';
 import { createShortcutsController } from '@/shortcuts/controller';
 import { App } from '@/ui/App';
@@ -13,11 +14,46 @@ Element.prototype.scrollIntoView = () => undefined;
 
 afterEach(cleanup);
 
+const tabs: TabGateway = {
+  getActiveTab: () =>
+    Promise.resolve({ id: 1, windowId: 1, url: 'https://a.test/', title: 'Shop', loading: false }),
+  send: (_tabId, request) =>
+    Promise.resolve({
+      ok: true,
+      data:
+        request.type === 'content/ping'
+          ? { service: 'content', ready: true }
+          : {
+              url: 'https://a.test/',
+              title: 'Shop',
+              language: 'en',
+              capturedAt: 1,
+              viewport: {},
+              truncated: false,
+              nodes: [
+                { kind: 'text', text: 'Fresh bread', inViewport: true },
+                {
+                  kind: 'control',
+                  ref: 'e1',
+                  role: 'textbox',
+                  name: 'PIN',
+                  sensitive: true,
+                  filled: true,
+                  inViewport: true,
+                },
+              ],
+            },
+    }),
+  inject: () => Promise.resolve(),
+  onChange: () => () => undefined,
+};
+
 async function renderApp(service: ChatService = unconnectedService) {
   const { area } = memoryArea();
   const chat = createChatController({ service, store: createConversationStore(area) });
   const settings = createSettingsController(area);
   const shortcuts = createShortcutsController(area);
+  const context = createBrowserContext(tabs);
   const ok = () => Promise.resolve({ ok: true as const, data: {} });
   await act(async () => {
     render(
@@ -25,15 +61,11 @@ async function renderApp(service: ChatService = unconnectedService) {
         chat={chat}
         settings={settings}
         shortcuts={shortcuts}
-        platform={{
-          version: '9.9.9',
-          checkBackground: ok,
-          checkPage: ok,
-          onPageChange: () => () => undefined,
-        }}
+        context={context}
+        platform={{ version: '9.9.9', checkBackground: ok }}
       />,
     );
-    await Promise.all([chat.load(), settings.load(), shortcuts.load()]);
+    await Promise.all([chat.load(), settings.load(), shortcuts.load(), context.refresh()]);
   });
 }
 
@@ -109,6 +141,13 @@ describe('App', () => {
     expect(screen.getByText('Delete this chat?')).toBeTruthy();
     click('Delete');
     expect(screen.getByText('No chats yet')).toBeTruthy();
+  });
+
+  it('shows what RULEX reads on the current page', async () => {
+    await renderApp();
+    click('Shop');
+    expect(await screen.findByText('Fresh bread')).toBeTruthy();
+    expect(screen.getByText(/private, filled in, not read/)).toBeTruthy();
   });
 
   it('creates a shortcut and inserts it from the slash menu', async () => {

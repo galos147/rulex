@@ -1,0 +1,83 @@
+import { isRecord } from '@/guards';
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface TextNodeInfo {
+  kind: 'text';
+  text: string;
+  inViewport: boolean;
+}
+
+export interface HeadingInfo {
+  kind: 'heading';
+  level: number;
+  text: string;
+  inViewport: boolean;
+}
+
+/** Something the user can operate, or a frame. Coordinates are CSS pixels in the viewport. */
+export interface ControlInfo {
+  kind: 'control';
+  /** Identifies the element until the page is replaced, e.g. "e12". */
+  ref: string;
+  role: string;
+  name: string;
+  rect: Rect;
+  inViewport: boolean;
+  /** Another element is on top of its centre, e.g. a dialog. */
+  covered?: true;
+  disabled?: true;
+  /** Absent for sensitive fields and controls without a value. */
+  value?: string;
+  /** The field holds private data. Its contents are never read into the snapshot. */
+  sensitive?: true;
+  /** For sensitive fields: whether anything has been entered. */
+  filled?: boolean;
+  checked?: boolean | 'mixed';
+  expanded?: boolean;
+  selected?: boolean;
+  options?: string[];
+  href?: string;
+}
+
+export type PageNode = TextNodeInfo | HeadingInfo | ControlInfo;
+
+export interface PageSnapshot {
+  url: string;
+  title: string;
+  language: string;
+  capturedAt: number;
+  viewport: {
+    width: number;
+    height: number;
+    scrollX: number;
+    scrollY: number;
+    pageWidth: number;
+    pageHeight: number;
+  };
+  /** In reading order. */
+  nodes: PageNode[];
+  /** True when the page was too large and off-screen content was left out. */
+  truncated: boolean;
+}
+
+/** Checks the outer shape; the sender is always RULEX's own content script. */
+export function isPageSnapshot(value: unknown): value is PageSnapshot {
+  return (
+    isRecord(value) &&
+    typeof value.url === 'string' &&
+    typeof value.title === 'string' &&
+    typeof value.capturedAt === 'number' &&
+    typeof value.truncated === 'boolean' &&
+    isRecord(value.viewport) &&
+    Array.isArray(value.nodes) &&
+    value.nodes.every(
+      (node) => isRecord(node) && ['text', 'heading', 'control'].includes(String(node.kind)),
+    )
+  );
+}

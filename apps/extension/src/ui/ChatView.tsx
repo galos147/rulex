@@ -1,5 +1,6 @@
 import type { ChatController, ChatState } from '@/chat/controller';
 import type { ChatFailure } from '@/chat/service';
+import type { ContextState } from '@/context/browser-context';
 import type { Settings } from '@/settings/controller';
 import type { Shortcut } from '@/shortcuts/controller';
 import { AgentStatus, type AgentState } from './AgentStatus';
@@ -7,7 +8,6 @@ import { TextButton } from './buttons';
 import { Composer } from './Composer';
 import { MessageList } from './MessageList';
 import { Notice } from './Notice';
-import type { ConnectionStatus } from './useConnectionStatus';
 
 interface ChatViewProps {
   chat: ChatController;
@@ -15,13 +15,15 @@ interface ChatViewProps {
   sendKey: Settings['sendKey'];
   shortcuts: readonly Shortcut[];
   onCreateShortcut: () => void;
-  page: ConnectionStatus;
+  page: ContextState;
+  onOpenPage: () => void;
   draft: string;
   onDraftChange: (draft: string) => void;
 }
 
 export function ChatView(props: ChatViewProps) {
-  const { chat, state, sendKey, shortcuts, onCreateShortcut, page, draft, onDraftChange } = props;
+  const { chat, state, sendKey, shortcuts, onCreateShortcut } = props;
+  const { page, onOpenPage, draft, onDraftChange } = props;
   const { activeId, load, saveFailed } = state;
   const conversation = state.conversations.find((c) => c.id === activeId);
   const reply = activeId === null ? undefined : state.replies[activeId];
@@ -38,7 +40,11 @@ export function ChatView(props: ChatViewProps) {
 
   return (
     <>
-      <AgentStatus agent={agentState(chat.connected, busy, failure)} page={page} />
+      <AgentStatus
+        agent={agentState(chat.connected, busy, failure)}
+        page={page}
+        onOpenPage={onOpenPage}
+      />
       {load === 'failed' ? (
         <div className="flex-1 p-4">
           <Notice

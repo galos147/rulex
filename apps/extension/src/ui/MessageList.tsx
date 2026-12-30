@@ -73,6 +73,7 @@ function MessageBubble({ role, text }: Pick<Message, 'role' | 'text'>) {
     <div className={isUser ? 'flex justify-end' : ''}>
       <span className="sr-only">{isUser ? 'You:' : 'RULEX:'}</span>
       <p
+        dir="auto"
         className={`leading-relaxed break-words whitespace-pre-wrap ${
           isUser ? 'max-w-[85%] rounded-2xl rounded-br-md bg-user px-3.5 py-2' : ''
         }`}

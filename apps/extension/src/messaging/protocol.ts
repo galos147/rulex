@@ -1,9 +1,11 @@
+import { isPageSnapshot, type PageSnapshot } from '@/dom/types';
 import { isRecord } from '@/guards';
 
 /** Every message RULEX sends inside the extension, and the shape of its reply. */
 export interface MessageContract {
   'background/ping': { service: 'background'; version: string };
   'content/ping': { service: 'content'; ready: true };
+  'content/read-page': PageSnapshot;
 }
 
 export type MessageType = keyof MessageContract;
@@ -41,6 +43,7 @@ const replyGuards: {
     isRecord(data) && data.service === 'background' && typeof data.version === 'string',
   'content/ping': (data): data is MessageContract['content/ping'] =>
     isRecord(data) && data.service === 'content' && data.ready === true,
+  'content/read-page': isPageSnapshot,
 };
 
 export function createRequest<T extends MessageType>(type: T): RulexRequest<T> {
