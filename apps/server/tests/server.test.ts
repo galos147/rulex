@@ -85,9 +85,9 @@ describe('replying', () => {
     };
     const configs = body.tools[0]?.configs ?? {};
     expect(Object.values(configs).every(({ enabled }) => !enabled)).toBe(true);
-    // 27 members are on by default; these three stay on.
-    expect(Object.keys(configs)).toHaveLength(24);
-    for (const name of ['read_page', 'get_page_text', 'screenshot']) {
+    // 27 members are on by default; RULEX has 14 of them.
+    expect(Object.keys(configs)).toHaveLength(13);
+    for (const name of ['read_page', 'screenshot', 'left_click', 'type', 'navigate']) {
       expect(configs).not.toHaveProperty(name);
     }
   });

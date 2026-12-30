@@ -41,6 +41,7 @@ function setup(answers: ReplyEvent[][], run?: PageTools['run']) {
       signal: abort.signal,
       onText: (chunk) => texts.push(chunk),
       onActivity: (activity) => activities.push(activity),
+      onQuestion: () => Promise.resolve(false),
     });
   return { service, reply, requests, page, abort, texts, activities };
 }
@@ -107,8 +108,8 @@ describe('Claude service', () => {
 
   it('stops asking after a fixed number of rounds', async () => {
     const { reply, requests } = setup([[done('tool_use', [call('t')])]]);
-    await expect(reply()).rejects.toThrow('many times');
-    expect(requests).toHaveLength(10);
+    await expect(reply()).rejects.toThrow('many steps');
+    expect(requests).toHaveLength(25);
   });
 
   it('does not run tools from a reply that was cut off', async () => {

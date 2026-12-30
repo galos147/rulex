@@ -1,12 +1,13 @@
 import type { ContextState } from '@/context/browser-context';
 
-export type AgentState = 'checking' | 'offline' | 'ready' | 'working' | 'failed';
+export type AgentState = 'checking' | 'offline' | 'ready' | 'working' | 'asking' | 'failed';
 
 const AGENT: Record<AgentState, { text: string; dot: string }> = {
   checking: { text: 'Connecting…', dot: 'bg-muted' },
   offline: { text: 'Not connected', dot: 'bg-warn' },
   ready: { text: 'Ready', dot: 'bg-ok' },
   working: { text: 'Working…', dot: 'bg-accent' },
+  asking: { text: 'Needs your answer', dot: 'bg-warn' },
   failed: { text: 'Last request failed', dot: 'bg-danger' },
 };
 

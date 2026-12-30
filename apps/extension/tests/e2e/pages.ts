@@ -52,3 +52,49 @@ export const MARKS_PAGE = `<!doctype html>
 <div style="left: 40px; top: 30px"></div>
 <div style="left: 600px; top: 400px"></div>
 <input name="card-number" aria-label="Card number" />`;
+
+/** Notes in "window.log" what really happened, and whether it looked like a real user. */
+export const ACTION_PAGE = `<!doctype html>
+<title>Order</title>
+<style>
+  .covered { position: absolute; left: 500px; top: 20px; width: 120px; height: 30px; }
+  .cover { position: absolute; left: 480px; top: 0; width: 200px; height: 80px; background: white; }
+</style>
+<button type="button" id="next">Next</button>
+<button type="button" id="buy">Buy now</button>
+<button type="button" id="alert">Greet</button>
+<button type="button" id="popup">Preview</button>
+<button type="button" disabled>Later</button>
+<button type="button" class="covered">Behind</button>
+<div class="cover">Cookies</div>
+<div id="host"></div>
+<a href="/second">Second page</a>
+<form id="search"><input type="search" aria-label="Search" /></form>
+<form id="contact">
+  <label>Name <input name="name" value="old" /></label>
+  <label>Password <input type="password" name="password" /></label>
+  <label><input type="checkbox" name="gift" /> Gift wrap</label>
+  <label>Colour <select name="colour"><option value="b">Blue</option><option value="r">Red</option></select></label>
+  <button>Send message</button>
+</form>
+<label><input type="checkbox" id="terms" /> I agree to the terms</label>
+<div tabindex="0" aria-label="Next">
+  <iframe title="Card form" srcdoc="<button>Pay</button>" width="200" height="60"></iframe>
+</div>
+<div style="height: 3000px"></div>
+<button type="button" id="far">Far below</button>
+<script>
+  window.log = [];
+  const note = (text) => window.log.push(text);
+  document.querySelector('#host').attachShadow({ mode: 'closed' }).innerHTML =
+    '<button type="button">Shadow</button>';
+  for (const type of ['click', 'dblclick', 'input', 'change', 'submit']) {
+    document.addEventListener(type, (event) => {
+      const { id, name, tagName, form } = event.target;
+      note([type, id || name || (form && form.id) || tagName.toLowerCase(), event.isTrusted].join(' '));
+      if (type === 'submit') event.preventDefault();
+    }, true);
+  }
+  document.querySelector('#alert').onclick = () => alert('Hello');
+  document.querySelector('#popup').onclick = () => window.open('/popup');
+</script>`;

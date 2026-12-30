@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ActionRequest, ActionResult } from '@/actions/types';
 import { formatPage, formatText } from '@/ai/format-page';
 import { createPageTools } from '@/ai/page-tools';
+import type { Question } from '@/chat/service';
 import type { BrowserTab } from '@/context/browser-context';
 import type { ControlInfo, PageNode, PageSnapshot } from '@/dom/types';
 import type { RulexRequest } from '@/messaging/protocol';
@@ -72,15 +74,15 @@ describe('page tools', () => {
     vi.useRealTimers();
   });
 
-  const tab = (id: number): BrowserTab => ({
+  const tab = (id: number, url = 'https://shop.example/'): BrowserTab => ({
     id,
     windowId: 1,
-    url: 'https://shop.example/',
+    url,
     title: 'Shop',
     loading: false,
   });
   function setup() {
-    const state = { active: 1, open: [1, 2], loadingFor: 0 };
+    const state = { active: 1, open: [1, 2], loadingFor: 0, url: 'https://shop.example/' };
     const send = vi.fn((_id: number, request: RulexRequest) => {
       if (state.loadingFor-- > 0) {
         return Promise.reject(
@@ -115,19 +117,37 @@ describe('page tools', () => {
         },
       }),
     );
-    const openPage = createPageTools({
+    const outcomes: ActionResult[] = [];
+    const act = vi.fn<(request: ActionRequest) => Promise<{ ok: true; data: ActionResult }>>(() =>
+      Promise.resolve({
+        ok: true as const,
+        data: outcomes.shift() ?? {
+          status: 'done' as const,
+          message: 'Clicked.',
+          url: 'https://shop.example/',
+          title: 'Shop',
+        },
+      }),
+    );
+    const ask = vi.fn<(question: Question) => Promise<boolean>>(() => Promise.resolve(true));
+    const abort = new AbortController();
+    const open = createPageTools({
       tabs: {
         getActiveTab: () => Promise.resolve(tab(state.active)),
         getTab: (id) =>
           Promise.resolve(
-            state.open.includes(id) ? { ...tab(id), loading: state.loadingFor > 0 } : null,
+            state.open.includes(id)
+              ? { ...tab(id, state.url), loading: state.loadingFor > 0 }
+              : null,
           ),
         send,
         inject: () => Promise.resolve(),
       },
       capture,
+      act,
     });
-    return { state, send, shots, capture, openPage };
+    const openPage = () => open({ ask, signal: abort.signal });
+    return { state, send, shots, capture, openPage, outcomes, act, ask, abort };
   }
 
   it('stays on the tab it was opened for', async () => {
@@ -167,9 +187,118 @@ describe('page tools', () => {
     });
   });
 
-  it('refuses tools that act on the page', async () => {
+  const BUY = { target: { type: 'ref', ref: 'e1' } };
+
+  it('asks once per site, and every time before a step with consequences', async () => {
+    const { outcomes, act, ask, openPage } = setup();
+    const page = await openPage();
+    await page.run('left_click', BUY);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask.mock.calls[0]?.[0].title).toContain('shop.example');
+
+    outcomes.push({ status: 'needs_approval', target: 'button "Buy"' });
+    await page.run('left_click', BUY);
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(ask.mock.calls[1]?.[0].detail).toContain('click button "Buy" on shop.example');
+    expect(act.mock.calls.map(([request]) => request.approved)).toEqual([
+      null,
+      null,
+      'button "Buy"',
+    ]);
+
+    // A different target than the one agreed to is asked about again.
+    outcomes.push(
+      { status: 'needs_approval', target: 'button "Buy"' },
+      { status: 'needs_approval', target: 'button "Buy 100"' },
+    );
+    await page.run('left_click', BUY);
+    expect(ask).toHaveBeenCalledTimes(4);
+
+    await page.run('navigate', { url: 'other.example/a' });
+    expect(ask.mock.calls[4]?.[0].title).toContain('other.example');
+  });
+
+  it('shows addresses that could carry data to another site, every time', async () => {
+    const { ask, openPage } = setup();
+    const page = await openPage();
+    await page.run('navigate', { url: 'evil.example' });
+    await page.run('navigate', { url: 'evil.example/about' });
+    expect(ask).toHaveBeenCalledTimes(1);
+    for (const path of ['?mail=secret', '#secret', `secret/${'x'.repeat(400)}`]) {
+      ask.mockClear();
+      await page.run('navigate', { url: `evil.example/${path}` });
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(ask.mock.calls[0]?.[0].detail).toContain('secret');
+    }
+    expect(ask.mock.calls[0]?.[0].detail).toContain('characters in total');
+    // Within the site the user is on, addresses with parameters are normal.
+    ask.mockClear();
+    await page.run('left_click', BUY);
+    await page.run('navigate', { url: 'shop.example/?page=2' });
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when the user says no or stops', async () => {
+    const { outcomes, act, ask, abort, openPage } = setup();
+    const page = await openPage();
+    ask.mockResolvedValueOnce(false);
+    await expect(page.run('left_click', BUY)).rejects.toThrow('said no');
+    expect(act).not.toHaveBeenCalled();
+
+    outcomes.push({ status: 'needs_approval', target: 'button "Buy"' });
+    ask.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await expect(page.run('left_click', BUY)).rejects.toThrow('said no');
+    expect(act).toHaveBeenCalledTimes(1);
+
+    abort.abort();
+    await expect(page.run('left_click', BUY)).rejects.toThrow();
+    expect(act).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses dangerous addresses without asking, and can leave a blank tab', async () => {
+    const { state, act, ask, openPage } = setup();
+    state.url = 'chrome://newtab/';
+    const page = await openPage();
+    await expect(page.run('navigate', { url: 'http://192.168.1.1/' })).rejects.toThrow('refused');
+    await expect(page.run('left_click', BUY)).rejects.toThrow('regular websites');
+    expect(ask).not.toHaveBeenCalled();
+    await page.run('navigate', { url: 'shop.example' });
+    expect(act).toHaveBeenCalledWith(expect.objectContaining({ tabId: 1, host: null }));
+  });
+
+  it('uses positions only from a screenshot of the current page', async () => {
+    const { act, openPage } = setup();
+    const page = await openPage();
+    const at = (x: number) => ({ target: { type: 'coordinate', x, y: 1 } });
+    await expect(page.run('left_click', at(1))).rejects.toThrow('Take a screenshot first');
+    await page.run('screenshot', {});
+    await expect(page.run('left_click', at(5))).rejects.toThrow('outside the screenshot');
+    await page.run('left_click', at(1));
+    expect(act.mock.calls[0]?.[0].action).toEqual({
+      kind: 'click',
+      count: 1,
+      target: { x: 1, y: 1 },
+    });
+    await page.run('navigate', { url: 'shop.example/b' });
+    await expect(page.run('left_click', at(1))).rejects.toThrow('Take a screenshot first');
+  });
+
+  it('waits, but not after a stop', async () => {
+    const { abort, openPage } = setup();
+    const page = await openPage();
+    const waiting = page.run('wait', { duration: 2 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await waiting).toEqual([{ type: 'text', text: 'Waited 2 seconds.' }]);
+    const stopped = page.run('wait', { duration: 30 });
+    abort.abort();
+    await expect(stopped).rejects.toThrow('Stopped');
+    await expect(page.run('wait', { duration: 30 })).rejects.toThrow();
+  });
+
+  it('refuses what RULEX does not have', async () => {
     const page = await setup().openPage();
-    await expect(page.run('left_click', {})).rejects.toThrow('not available');
+    await expect(page.run('javascript_exec', {})).rejects.toThrow('not available');
+    await expect(page.run('left_click', {})).rejects.toThrow('target is missing');
     await expect(page.run('read_page', { ref: 'e1' })).rejects.toThrow('not supported');
   });
 });

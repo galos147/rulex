@@ -13,30 +13,19 @@ const MAX_TOKENS = 32_000;
 
 type Toolset = Anthropic.Beta.BetaBrowserToolset20260801;
 
-/** Only what the extension can really do. Phase 6 turns on the members that act on the page. */
+/** Only what the extension can really do. Everything not listed here is on by default. */
 const BROWSER: Toolset = {
   type: 'browser_toolset_20260801',
   configs: {
-    navigate: { enabled: false },
     zoom: { enabled: false },
-    left_click: { enabled: false },
     right_click: { enabled: false },
     middle_click: { enabled: false },
-    double_click: { enabled: false },
-    triple_click: { enabled: false },
-    hover: { enabled: false },
     left_click_drag: { enabled: false },
     left_mouse_down: { enabled: false },
     left_mouse_up: { enabled: false },
     mouse_move: { enabled: false },
-    scroll: { enabled: false },
-    scroll_to: { enabled: false },
-    type: { enabled: false },
-    key: { enabled: false },
     hold_key: { enabled: false },
-    wait: { enabled: false },
     find: { enabled: false },
-    form_input: { enabled: false },
     new_tab: { enabled: false },
     list_tabs: { enabled: false },
     switch_tab: { enabled: false },

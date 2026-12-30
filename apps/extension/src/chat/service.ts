@@ -18,12 +18,20 @@ export class ChatServiceError extends Error {
   }
 }
 
+/** Something the user must agree to before RULEX goes on. */
+export interface Question {
+  title: string;
+  detail: string;
+}
+
 export interface ReplyOptions {
   signal: AbortSignal;
   /** Called with each new piece of text while the reply streams in. */
   onText: (chunk: string) => void;
   /** Called with what RULEX is doing, such as reading the page, and null when that is over. */
   onActivity: (activity: string | null) => void;
+  /** Resolves to false when the user says no or stops the reply. */
+  onQuestion: (question: Question) => Promise<boolean>;
 }
 
 /** Whether RULEX can currently get replies. */

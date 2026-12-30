@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { browser } from 'wxt/browser';
 import { startFakeClaude } from '../../../server/tests/fake-claude';
-import { SHOP_PAGE } from './pages';
+import { ACTION_PAGE, SHOP_PAGE } from './pages';
 
 // The real extension and the real server; only Claude itself is replaced.
 declare const chrome: typeof browser;
@@ -53,7 +53,10 @@ test.beforeEach(async () => {
     ],
   });
   await context.route('https://shop.example/**', (route) =>
-    route.fulfill({ contentType: 'text/html', body: SHOP_PAGE }),
+    route.fulfill({
+      contentType: 'text/html',
+      body: route.request().url().endsWith('/order') ? ACTION_PAGE : SHOP_PAGE,
+    }),
   );
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
   panel = await context.newPage();
@@ -83,7 +86,7 @@ async function send(text: string) {
   });
 }
 
-const tool = (id: string, name: string, input: object) => ({
+const tool = (id: string, name: string, input: object): Record<string, unknown> => ({
   type: 'tool_use',
   id,
   name,
@@ -116,6 +119,90 @@ test('answers by reading and looking at the page', async () => {
   const saved = await panel.evaluate(async () => JSON.stringify(await chrome.storage.local.get()));
   expect(saved).toContain('This shop sells lamps.');
   expect(saved).not.toContain('tool_result');
+});
+
+const press = (name: string) =>
+  panel.getByRole('button', { name, exact: true }).evaluate((button) => {
+    (button as HTMLButtonElement).click();
+  });
+const log = () => site.evaluate(() => (window as unknown as { log: string[] }).log);
+const lastResults = () => {
+  const messages = fake.requests.at(-1)?.body.messages as { content: unknown }[];
+  return messages.at(-1)?.content as { is_error: boolean; content: unknown }[];
+};
+
+test('acts on the page after the user agrees, and buys nothing without a yes', async () => {
+  const use = (...content: Record<string, unknown>[]) => ({ stopReason: 'tool_use', content });
+  const say = (text: string) => ({ content: [{ type: 'text', text }] });
+  const ref = (name: string) => {
+    const [reading] = lastResults();
+    const { text } = (reading?.content as { text: string }[])[0] ?? { text: '' };
+    return { type: 'ref', ref: new RegExp(`"${name}" \\[(e\\d+)\\]`).exec(text)?.[1] };
+  };
+  await expect(panel.getByTestId('agent-status')).toHaveAttribute('data-state', 'ready');
+  fake.plan(
+    use(tool('t1', 'navigate', { url: 'shop.example/order' })),
+    use(tool('t2', 'read_page', {})),
+    say('Read.'),
+  );
+  await send('Open the order page');
+  const card = panel.getByRole('group', { name: /^Let RULEX (open and )?act on shop.example/ });
+  await expect(card).toBeVisible();
+  await expect(panel.getByTestId('agent-status')).toHaveAttribute('data-state', 'asking');
+  expect(site.url()).toBe('https://shop.example/shop');
+  await press('Allow');
+  await expect(panel.getByRole('log')).toContainText('Read.', { timeout: 15_000 });
+  expect(site.url()).toBe('https://shop.example/order');
+
+  const buy = ref('Buy now');
+  const name = ref('Name');
+  fake.plan(
+    use(
+      tool('t3', 'left_click', { target: name }),
+      tool('t4', 'key', { text: 'ctrl+a' }),
+      tool('t5', 'type', { text: 'שלום Dana' }),
+    ),
+    use(tool('t6', 'left_click', { target: buy }), tool('t7', 'left_click', { target: name })),
+    say('You said no.'),
+  );
+  await send('Fill in the name and buy it');
+  await expect(card).toBeVisible();
+  await press('Allow');
+  const step = panel.getByRole('group', { name: 'Allow this step?' });
+  await expect(step).toContainText('click button "Buy now" on shop.example', { timeout: 15_000 });
+  await expect(site.getByLabel('Name')).toHaveValue('שלום Dana');
+  await press('Don’t allow');
+  await expect(panel.getByRole('log')).toContainText('You said no.');
+  expect(await log()).not.toContain('click buy true');
+  expect(lastResults().map(({ content }) => content)).toEqual([
+    expect.stringContaining('The user said no'),
+    'Not executed: an earlier action in this turn failed.',
+  ]);
+
+  fake.plan(use(tool('t8', 'left_click', { target: buy })), say('Bought.'));
+  await send('Buy it');
+  await expect(card).toBeVisible();
+  await press('Allow');
+  await expect(step).toBeVisible();
+  await press('Allow');
+  await expect(panel.getByRole('log')).toContainText('Bought.', { timeout: 15_000 });
+  expect((await log()).filter((entry) => entry === 'click buy true')).toHaveLength(1);
+});
+
+test('does nothing after a stop during a question', async () => {
+  fake.plan({
+    stopReason: 'tool_use',
+    content: [tool('t1', 'navigate', { url: 'shop.example/order' })],
+  });
+  await send('Open the order page');
+  await expect(
+    panel.getByRole('group', { name: 'Let RULEX open and act on shop.example?' }),
+  ).toBeVisible();
+  await press('Stop');
+  await expect(panel.getByRole('group')).toHaveCount(0);
+  await expect(panel.getByTestId('agent-status')).toHaveAttribute('data-state', 'ready');
+  expect(site.url()).toBe('https://shop.example/shop');
+  expect(fake.requests).toHaveLength(1);
 });
 
 test('stops Claude when the user presses stop, and keeps what was written', async () => {

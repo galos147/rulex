@@ -1,5 +1,6 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
+import { createChromeActions } from '@/background/actions';
 import { createChromeScreenshots } from '@/background/screenshots';
 import { openPanelOnToolbarClick } from '@/background/side-panel';
 import { chromeDebugger } from '@/debugger/chrome-debugger';
@@ -11,9 +12,9 @@ import { restrictStorage } from '@/storage/local-area';
 const DEBUGGER_IDLE_MS = 5000;
 
 export default defineBackground(() => {
-  const screenshots = createChromeScreenshots(
-    createDebuggerSessions(chromeDebugger, { idleMs: DEBUGGER_IDLE_MS }),
-  );
+  const sessions = createDebuggerSessions(chromeDebugger, { idleMs: DEBUGGER_IDLE_MS });
+  const screenshots = createChromeScreenshots(sessions);
+  const actions = createChromeActions(sessions);
 
   // Listeners must be registered synchronously so Chrome can wake the worker for them.
   browser.runtime.onMessage.addListener(
@@ -25,6 +26,7 @@ export default defineBackground(() => {
           version: browser.runtime.getManifest().version,
         }),
         'background/capture': screenshots.capture,
+        'background/act': actions.act,
       },
       { onlyFrom: browser.runtime.getURL('/') },
     ),

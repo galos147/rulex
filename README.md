@@ -2,8 +2,10 @@
 
 A Chrome extension that will become an autonomous visual browser agent. It is built in phases.
 
-**Status: Phase 5, Claude.** RULEX answers in the side panel. It can read the current page and look at
-a screenshot of it, but it can't click, type or open pages yet. Chats are saved on the device.
+**Status: Phase 6, browser actions.** RULEX answers in the side panel, reads and looks at the current
+page, and can open pages, click, type, press keys, scroll and fill in forms there. It asks before acting
+on a website, and again before steps such as buying, sending or deleting. It never fills in passwords or
+card details. Chats are saved on the device.
 
 ## Setup
 

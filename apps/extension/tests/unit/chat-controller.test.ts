@@ -68,6 +68,26 @@ describe('chat controller', () => {
     expect(chat.getState().activities).toEqual({});
   });
 
+  it('passes the user’s answer on, and treats a stop as no', async () => {
+    const { service, call } = manualService();
+    const { chat, activeId } = await start(service);
+    const question = { title: 'Allow?', detail: 'Buy' };
+    chat.send('Hi');
+    const first = call(0).options.onQuestion(question);
+    expect(chat.getState().questions[activeId()]).toEqual(question);
+    chat.answer(true);
+    await expect(first).resolves.toBe(true);
+    expect(chat.getState().questions).toEqual({});
+
+    const second = call(0).options.onQuestion(question);
+    chat.stop();
+    await expect(second).resolves.toBe(false);
+    expect(chat.getState().questions).toEqual({});
+    // A reply that was stopped can't ask anything any more.
+    await expect(call(0).options.onQuestion(question)).resolves.toBe(false);
+    expect(chat.getState().questions).toEqual({});
+  });
+
   it('does not send twice while a reply is on its way', async () => {
     const { service, calls } = manualService();
     const { chat, active } = await start(service);

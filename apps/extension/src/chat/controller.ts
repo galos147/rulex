@@ -1,7 +1,13 @@
 import { errorMessage } from '@/messaging/errors';
 import { createStore, type ReadableStore } from '@/store';
 import type { ConversationStore } from './conversation-store';
-import { ChatServiceError, type ChatFailure, type ChatService, type Connection } from './service';
+import {
+  ChatServiceError,
+  type ChatFailure,
+  type ChatService,
+  type Connection,
+  type Question,
+} from './service';
 import type { Conversation, Message } from './types';
 
 export interface ChatState {
@@ -15,6 +21,8 @@ export interface ChatState {
   replies: Readonly<Record<string, string>>;
   /** What RULEX is doing in each of those conversations, when it isn't writing. */
   activities: Readonly<Record<string, string>>;
+  /** What each of them is waiting for the user to decide. */
+  questions: Readonly<Record<string, Question>>;
   failures: Readonly<Record<string, ChatFailure>>;
 }
 
@@ -24,6 +32,8 @@ export interface ChatController extends ReadableStore<ChatState> {
   send: (text: string) => void;
   retry: () => void;
   stop: () => void;
+  /** Answers the question in the open chat. */
+  answer: (allowed: boolean) => void;
   newChat: () => void;
   open: (id: string) => void;
   remove: (id: string) => void;
@@ -44,9 +54,11 @@ export function createChatController(deps: {
     activeId: null,
     replies: {},
     activities: {},
+    questions: {},
     failures: {},
   });
   const running = new Map<string, AbortController>();
+  const waiting = new Map<string, (allowed: boolean) => void>();
   let watching = false;
 
   const patch = (changes: Partial<ChatState>) => {
@@ -90,7 +102,15 @@ export function createChatController(deps: {
     return next;
   };
 
+  const settleQuestion = (id: string, allowed: boolean) => {
+    const settle = waiting.get(id);
+    waiting.delete(id);
+    patch({ questions: without(store.getState().questions, [id]) });
+    settle?.(allowed);
+  };
+
   const endReply = (id: string) => {
+    settleQuestion(id, false);
     running.delete(id);
     const { replies, activities } = store.getState();
     patch({ replies: without(replies, [id]), activities: without(activities, [id]) });
@@ -123,6 +143,13 @@ export function createChatController(deps: {
           const others = without(store.getState().activities, [id]);
           patch({ activities: activity === null ? others : { ...others, [id]: activity } });
         },
+        onQuestion: (question) => {
+          if (!isCurrent()) return Promise.resolve(false);
+          return new Promise((resolve) => {
+            waiting.set(id, resolve);
+            patch({ questions: { ...store.getState().questions, [id]: question } });
+          });
+        },
       });
       if (!isCurrent()) return;
       endReply(id);
@@ -141,6 +168,7 @@ export function createChatController(deps: {
   /** Drops conversations from memory, whether deleted here or in another window. */
   const forget = (ids: string[]) => {
     for (const id of ids) {
+      settleQuestion(id, false);
       running.get(id)?.abort();
       running.delete(id);
     }
@@ -223,6 +251,11 @@ export function createChatController(deps: {
       abort.abort();
       if (partial) append(conversation, 'assistant', partial);
       else fail(conversation.id, { code: 'STOPPED', message: 'You stopped this reply.' });
+    },
+
+    answer: (allowed) => {
+      const { activeId } = store.getState();
+      if (activeId !== null) settleQuestion(activeId, allowed);
     },
 
     newChat: () => {

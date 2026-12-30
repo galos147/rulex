@@ -4,6 +4,7 @@ import { createElementRefs } from '@/dom/element-refs';
 import { findPrivateAreas } from '@/dom/private-areas';
 import { readPage } from '@/dom/read-page';
 import { watchPasswordFields } from '@/dom/sensitive';
+import { inspectTarget, setValue } from '@/dom/targets';
 import { createRouter } from '@/messaging/router';
 
 export default defineContentScript({
@@ -20,6 +21,8 @@ export default defineContentScript({
       'content/ping': () => ({ service: 'content', ready: true }),
       'content/read-page': () => readPage(refs),
       'content/private-areas': findPrivateAreas,
+      'content/inspect-target': (question) => inspectTarget(question, refs),
+      'content/set-value': (request) => setValue(request, refs),
     });
     browser.runtime.onMessage.addListener(listener);
     // A newer copy of this script takes over, for example after RULEX is updated.

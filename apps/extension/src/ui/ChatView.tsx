@@ -29,6 +29,7 @@ export function ChatView(props: ChatViewProps) {
   const conversation = state.conversations.find((c) => c.id === activeId);
   const reply = activeId === null ? undefined : state.replies[activeId];
   const activity = activeId === null ? undefined : state.activities[activeId];
+  const question = activeId === null ? undefined : state.questions[activeId];
   const busy = reply !== undefined;
 
   // A chat can end on an unanswered message, for example when the panel closed mid-reply.
@@ -43,7 +44,7 @@ export function ChatView(props: ChatViewProps) {
   return (
     <>
       <AgentStatus
-        agent={agentState(connection, busy, failure)}
+        agent={agentState(connection, busy, question !== undefined, failure)}
         page={page}
         onOpenPage={onOpenPage}
       />
@@ -65,6 +66,8 @@ export function ChatView(props: ChatViewProps) {
           messages={conversation.messages}
           reply={reply}
           activity={activity}
+          question={question}
+          onAnswer={chat.answer}
           failure={failure}
           onRetry={chat.retry}
         />
@@ -105,7 +108,7 @@ function EmptyChat({ connection }: { connection: Connection }) {
       <p className="mt-2 text-muted">
         {connection.status === 'offline'
           ? connection.message
-          : 'Ask about the page you’re on, or anything else. RULEX can look at pages, but can’t click or type yet.'}
+          : 'Ask about the page you’re on, or anything else. RULEX can look, click and type for you, and asks before it acts on a website.'}
       </p>
     </div>
   );
@@ -114,8 +117,10 @@ function EmptyChat({ connection }: { connection: Connection }) {
 function agentState(
   connection: Connection,
   busy: boolean,
+  asking: boolean,
   failure: ChatFailure | undefined,
 ): AgentState {
+  if (asking) return 'asking';
   if (busy) return 'working';
   if (connection.status !== 'ready') return connection.status;
   return failure?.code === 'FAILED' ? 'failed' : 'ready';

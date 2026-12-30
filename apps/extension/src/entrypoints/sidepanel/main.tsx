@@ -13,14 +13,14 @@ import { createShortcutsController } from '@/shortcuts/controller';
 import { localArea } from '@/storage/local-area';
 import { App } from '@/ui/App';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
-import { chromePlatform } from './platform';
+import { act, chromePlatform } from './platform';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('The side panel page has no #root element.');
 
 const service = createClaudeService({
   server: createServerClient(),
-  openPage: createPageTools({ tabs: chromeTabs, capture: chromePlatform.capture }),
+  openPage: createPageTools({ tabs: chromeTabs, capture: chromePlatform.capture, act }),
 });
 const chat = createChatController({
   service,

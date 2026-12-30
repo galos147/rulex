@@ -1,3 +1,15 @@
+import {
+  isActionRequest,
+  isActionResult,
+  isSetValueRequest,
+  isTargetQuestion,
+  isTargetReport,
+  type ActionRequest,
+  type ActionResult,
+  type SetValueRequest,
+  type TargetQuestion,
+  type TargetReport,
+} from '@/actions/types';
 import { isPageSnapshot, isPrivateAreas, type PageSnapshot, type PrivateAreas } from '@/dom/types';
 import { isRecord } from '@/guards';
 import {
@@ -11,9 +23,13 @@ import {
 export interface MessageContract {
   'background/ping': { payload: null; reply: { service: 'background'; version: string } };
   'background/capture': { payload: CaptureRequest; reply: CaptureResult };
+  'background/act': { payload: ActionRequest; reply: ActionResult };
   'content/ping': { payload: null; reply: { service: 'content'; ready: true } };
   'content/read-page': { payload: null; reply: PageSnapshot };
   'content/private-areas': { payload: null; reply: PrivateAreas };
+  'content/inspect-target': { payload: TargetQuestion; reply: TargetReport };
+  /** Replies with what the field holds now. */
+  'content/set-value': { payload: SetValueRequest; reply: string };
 }
 
 export type MessageType = keyof MessageContract;
@@ -61,6 +77,7 @@ const guards: {
       isRecord(value) && value.service === 'background' && typeof value.version === 'string',
   },
   'background/capture': { payload: isCaptureRequest, reply: isCaptureResult },
+  'background/act': { payload: isActionRequest, reply: isActionResult },
   'content/ping': {
     payload: isNull,
     reply: (value): value is Reply<'content/ping'> =>
@@ -68,6 +85,11 @@ const guards: {
   },
   'content/read-page': { payload: isNull, reply: isPageSnapshot },
   'content/private-areas': { payload: isNull, reply: isPrivateAreas },
+  'content/inspect-target': { payload: isTargetQuestion, reply: isTargetReport },
+  'content/set-value': {
+    payload: isSetValueRequest,
+    reply: (value): value is string => typeof value === 'string',
+  },
 };
 
 export function createRequest<T extends MessageType>(

@@ -1,10 +1,16 @@
 import type { ContentBlock } from '@rulex/protocol';
+import { parseAddress } from '@/actions/address';
+import { hostOf, isHistoryStep } from '@/actions/engine';
+import type { ActionRequest, ActionResult, BrowserAction, Point } from '@/actions/types';
 import type { BrowserTab, PageReading, TabGateway } from '@/context/browser-context';
 import { readTab } from '@/context/read-tab';
 import { isRecord } from '@/guards';
 import type { Result } from '@/messaging/protocol';
-import type { CaptureResult } from '@/screenshot/types';
+import { toViewportPoint } from '@/screenshot/image-size';
+import type { CaptureResult, Screenshot } from '@/screenshot/types';
 import { formatPage, formatText, type PageFilter } from './format-page';
+import { parseAction } from './parse-action';
+import { createPermissions, type AskUser } from './permissions';
 
 /** Content for a successful `tool_result`. */
 export type ToolOutput = ContentBlock[];
@@ -15,11 +21,12 @@ export interface PageTools {
   run: (tool: string, input: unknown) => Promise<ToolOutput>;
 }
 
-export type OpenPage = () => Promise<PageTools>;
+export type OpenPage = (options: { ask: AskUser; signal: AbortSignal }) => Promise<PageTools>;
 
 interface PageToolsDeps {
   tabs: Pick<TabGateway, 'getActiveTab' | 'getTab' | 'send' | 'inject'>;
   capture: (tabId: number) => Promise<Result<CaptureResult>>;
+  act: (request: ActionRequest) => Promise<Result<ActionResult>>;
 }
 
 const FILTERS: Record<string, PageFilter> = { interactive: 'interactive', all: 'all' };
@@ -27,8 +34,11 @@ const FILTERS: Record<string, PageFilter> = { interactive: 'interactive', all: '
 const ATTEMPTS = 10;
 const RETRY_MS = 1000;
 
-export function createPageTools({ tabs, capture }: PageToolsDeps): OpenPage {
-  return async () => {
+export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage {
+  return async ({ ask, signal }) => {
+    const permissions = createPermissions(ask);
+    /** Claude's positions refer to the last image it saw. */
+    let lastShot: Screenshot | null = null;
     const opened = await tabs.getActiveTab().catch(() => null);
 
     const currentTab = async (): Promise<BrowserTab> => {
@@ -44,6 +54,40 @@ export function createPageTools({ tabs, capture }: PageToolsDeps): OpenPage {
       );
       if (!reading.ok) throw new Error(reading.message);
       return reading.page;
+    };
+
+    const toPage = (point: Point): Point => {
+      if (!lastShot) throw new Error('Take a screenshot first, or use a reference from read_page.');
+      const place = toViewportPoint(lastShot, point);
+      if (!place) throw new Error('That position is outside the screenshot.');
+      return place;
+    };
+
+    const perform = async (action: BrowserAction): Promise<ToolOutput> => {
+      const { id, url } = await currentTab();
+      const host = hostOf(url);
+      if (action.kind === 'navigate' && !isHistoryStep(action.to)) {
+        await permissions.requireAddress(parseAddress(action.to), host);
+      } else {
+        if (host === null) throw new Error('RULEX can only act on regular websites.');
+        await permissions.requireSite(host);
+      }
+
+      let approved: string | null = null;
+      for (;;) {
+        // Stopping also answers an open question, so nothing may happen after it.
+        signal.throwIfAborted();
+        const reply = await act({ tabId: id, host, action, approved });
+        if (!reply.ok) throw new Error(reply.error.message);
+        const result = reply.data;
+        if (result.status === 'failed') throw new Error(result.message);
+        if (result.status === 'done') {
+          if (action.kind === 'navigate') lastShot = null;
+          return withTab(text(result.message), opened, result);
+        }
+        await permissions.requireStep(action, result.target, host ?? 'this page');
+        approved = result.target;
+      }
     };
 
     return {
@@ -76,6 +120,7 @@ export function createPageTools({ tabs, capture }: PageToolsDeps): OpenPage {
               (shot) => !shot.ok && isTemporary(shot.reason),
             );
             if (!result.ok) throw new Error(result.message);
+            lastShot = result.screenshot;
             const { mediaType, data } = result.screenshot;
             const source = { type: 'base64', media_type: mediaType, data };
             return withTab(
@@ -84,8 +129,16 @@ export function createPageTools({ tabs, capture }: PageToolsDeps): OpenPage {
               result.screenshot,
             );
           }
-          default:
-            throw new Error(`${tool} is not available. RULEX can only look at the page.`);
+          case 'wait': {
+            const seconds = Math.min(Math.max(Number(options.duration) || 1, 0), 30);
+            await pause(seconds * 1000, signal);
+            return text(`Waited ${String(seconds)} seconds.`);
+          }
+          default: {
+            const action = parseAction(tool, options, toPage);
+            if (!action) throw new Error(`${tool} is not available in RULEX.`);
+            return perform(action);
+          }
         }
       },
     };
@@ -101,6 +154,17 @@ async function patiently<T>(attempt: () => Promise<T>, shouldRetry: (result: T) 
     result = await attempt();
   }
   return result;
+}
+
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(new Error('Stopped.'));
+    });
+  });
 }
 
 const text = (value: string): ToolOutput => [{ type: 'text', text: value }];

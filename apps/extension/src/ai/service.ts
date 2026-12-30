@@ -6,8 +6,8 @@ import { createStore } from '@/store';
 import type { OpenPage, PageTools } from './page-tools';
 import type { ServerClient } from './server-client';
 
-/** Rounds of looking at the page for one message. Bounds the cost if Claude keeps going. */
-const MAX_ROUNDS = 10;
+/** Rounds of using the page for one message. Bounds the cost if Claude keeps going. */
+const MAX_ROUNDS = 25;
 const RECHECK_MS = 10_000;
 /** Claude knows this exact text as "an earlier step failed". */
 const NOT_EXECUTED = 'Not executed: an earlier action in this turn failed.';
@@ -16,6 +16,17 @@ const ACTIVITIES: Record<string, string> = {
   read_page: 'Reading the page…',
   get_page_text: 'Reading the page…',
   screenshot: 'Looking at the page…',
+  navigate: 'Opening a page…',
+  left_click: 'Clicking…',
+  double_click: 'Clicking…',
+  triple_click: 'Clicking…',
+  hover: 'Pointing…',
+  scroll: 'Scrolling…',
+  scroll_to: 'Scrolling…',
+  type: 'Typing…',
+  key: 'Pressing keys…',
+  form_input: 'Filling in a field…',
+  wait: 'Waiting…',
 };
 
 export interface ClaudeService extends ChatService {
@@ -72,9 +83,9 @@ export function createClaudeService(deps: {
       };
     },
 
-    reply: async (history, { signal, onText, onActivity }) => {
+    reply: async (history, { signal, onText, onActivity, onQuestion }) => {
       // Decided now: the user may switch tabs while Claude is thinking.
-      const page = await openPage();
+      const page = await openPage({ ask: onQuestion, signal });
       const messages = history.map(toAgentMessage);
       let reply = '';
       const write = (chunk: string) => {
@@ -100,7 +111,7 @@ export function createClaudeService(deps: {
         if (round === MAX_ROUNDS) {
           throw new ChatServiceError(
             'FAILED',
-            'RULEX looked at the page many times without finishing. Try a more specific question.',
+            'RULEX took many steps without finishing. Check the page, then tell it how to go on.',
           );
         }
         const results = await runTools(page, content, signal, onActivity);

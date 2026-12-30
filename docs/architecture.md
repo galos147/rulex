@@ -2,11 +2,11 @@
 
 ## Running parts
 
-| Part           | Entry point                  | Role now                                           |
-| -------------- | ---------------------------- | -------------------------------------------------- |
-| Service worker | `src/entrypoints/background` | Links the toolbar icon to the panel, answers pings |
-| Content script | `src/entrypoints/content`    | Answers pings and reads the page when asked        |
-| Side panel     | `src/entrypoints/sidepanel`  | Connects the interface to Chrome and storage       |
+| Part           | Entry point                  | Role now                                                |
+| -------------- | ---------------------------- | ------------------------------------------------------- |
+| Service worker | `src/entrypoints/background` | Opens the panel, takes screenshots, carries out actions |
+| Content script | `src/entrypoints/content`    | Reads the page, checks elements before they are used    |
+| Side panel     | `src/entrypoints/sidepanel`  | Connects the interface to Chrome and storage            |
 
 Paths are relative to `apps/extension`. Entry points stay thin and wire modules together.
 
@@ -27,8 +27,8 @@ All internal messages go through `src/messaging`:
   page is `restricted`. `readPage()` discards a reading if the page changed meanwhile.
 - `src/dom/read-page.ts` runs in the content script and returns a `PageSnapshot`: text, headings and
   controls in reading order, with roles, names, states and positions.
-- Controls carry a `ref` such as `e12`, which stays the same between readings. Phase 6 will use it to
-  act on the element.
+- Controls carry a `ref` such as `e12`, which stays the same between readings. Actions use it to
+  find the element again.
 - Large pages are shortened to about 80 kB. What is on screen is kept first.
 
 **Privacy.** `src/dom/sensitive.ts` decides what is private. Password, card, PIN and one-time-code
@@ -60,7 +60,7 @@ Only RULEX's own pages can request a capture. Content scripts are refused.
 
 **Why the debugger instead of `captureVisibleTab`:** that call captures whichever tab is in front, so
 switching tabs at the wrong moment would capture an unrelated page, and it allows two captures a
-second. The debugger targets one tab, also in the background, and Phase 6 needs it for input.
+second. The debugger targets one tab, also in the background, and actions need it for input.
 
 ## Talking to Claude
 
@@ -74,10 +74,10 @@ side panel (src/ai)  --messages-->  apps/server (holds the key)  -->  Claude API
   streamed as one JSON event per line.
 - `apps/server` owns the model, instructions, tool list and error explanations. It keeps nothing.
 - `src/ai/service.ts` runs the loop: ask, run the requested tools, send the results, repeat. At most
-  ten rounds for one message. It lives in the extension because that is where the browser is, so the
+  25 rounds for one message. It lives in the extension because that is where the browser is, so the
   SDK's own tool loop, which needs both in one process, doesn't fit.
-- **Tools** are Anthropic's browser toolset with only `read_page`, `get_page_text` and `screenshot`
-  switched on. Phase 6 switches on the ones that act. `src/ai/page-tools.ts` carries them out on the
+- **Tools** are Anthropic's browser toolset, with the members RULEX can't carry out switched off.
+  `src/ai/page-tools.ts` carries them out on the
   tab that was active when the message was sent, even if the user switches tabs.
 - **History** is sent as plain text. Page contents and screenshots are used for one reply only and
   never saved, so Claude looks again when a later question needs it.
@@ -90,6 +90,33 @@ side panel (src/ai)  --messages-->  apps/server (holds the key)  -->  Claude API
   (`fallbacks`). Tool calls of the replaced model are dropped.
 
 Claude Opus 5.6 requires Anthropic to keep requests for 30 days, including page text and screenshots.
+
+## Actions
+
+- `src/ai/parse-action.ts` turns Claude's calls into a `BrowserAction` and converts screenshot
+  positions to the page. The panel asks for permission and sends the action to the service worker.
+- `src/actions/engine.ts` runs there, one action per tab at a time: check the tab, check the element,
+  act, wait for loading, report. Input goes through the debugger, so pages see real mouse and keyboard
+  events. There is no way to run scripts from Claude.
+- `src/dom/targets.ts` checks the element in the page right before it is used: still there, enabled,
+  visible, not covered. It also names the element, so Claude and the user see what is really there.
+- "Done" means the input was sent. Claude is told to look at the page before claiming success.
+
+**Permission.** Nothing carries over to the next message.
+
+- The first action on each site is asked about, including opening it. An address on another site that
+  could carry data is shown and asked about every time. Once a site is allowed, RULEX can also type
+  there what it read elsewhere during the same reply.
+- Steps that sound like buying, sending, deleting, agreeing or signing in are asked about every time
+  (`src/dom/consequences.ts`, several languages). So are unnamed buttons, clicks into embedded pages,
+  page shortcuts, and Enter where it may send something. A yes covers only that element; the service
+  worker enforces this. If the tab has moved to another site, nothing happens.
+- Never: typing into private fields, choosing files, clipboard shortcuts, and opening local network or
+  non-web addresses.
+
+**Limits.** The words are a safety net, not a guarantee: a button with a misleading or unusual name is
+not recognised. "Try again" starts the request over, so steps that already happened may be repeated.
+Dragging, right-clicking, typing into embedded pages and using other tabs are not supported.
 
 ## Interface
 

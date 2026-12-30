@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { ChatErrorCode, ChatFailure } from '@/chat/service';
+import type { ChatErrorCode, ChatFailure, Question } from '@/chat/service';
 import type { Message } from '@/chat/types';
 import { TextButton } from './buttons';
 import { Notice } from './Notice';
@@ -9,6 +9,8 @@ interface MessageListProps {
   /** Text so far when a reply is on its way, otherwise undefined. */
   reply: string | undefined;
   activity: string | undefined;
+  question: Question | undefined;
+  onAnswer: (allowed: boolean) => void;
   failure: ChatFailure | undefined;
   onRetry: () => void;
 }
@@ -23,7 +25,8 @@ const FAILURE_TITLES: Record<ChatErrorCode, string> = {
 /** How close to the end, in pixels, still counts as reading the latest message. */
 const FOLLOW_DISTANCE = 48;
 
-export function MessageList({ messages, reply, activity, failure, onRetry }: MessageListProps) {
+export function MessageList(props: MessageListProps) {
+  const { messages, reply, activity, question, onAnswer, failure, onRetry } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
 
@@ -31,7 +34,7 @@ export function MessageList({ messages, reply, activity, failure, onRetry }: Mes
   useEffect(() => {
     const element = scroller.current;
     if (element && following.current) element.scrollTop = element.scrollHeight;
-  }, [messages, reply, activity, failure]);
+  }, [messages, reply, activity, question, failure]);
 
   return (
     <div
@@ -46,8 +49,38 @@ export function MessageList({ messages, reply, activity, failure, onRetry }: Mes
           <MessageBubble key={message.id} role={message.role} text={message.text} />
         ))}
         {reply && <MessageBubble role="assistant" text={reply} />}
-        {reply !== undefined && (!reply || activity) && <Thinking activity={activity} />}
+        {reply !== undefined && !question && (!reply || activity) && (
+          <Thinking activity={activity} />
+        )}
       </div>
+      {question && (
+        <div className="mt-5" role="group" aria-label={question.title}>
+          <Notice
+            tone="warn"
+            title={question.title}
+            action={
+              <div className="flex gap-2">
+                <TextButton
+                  onClick={() => {
+                    onAnswer(true);
+                  }}
+                >
+                  Allow
+                </TextButton>
+                <TextButton
+                  onClick={() => {
+                    onAnswer(false);
+                  }}
+                >
+                  Don’t allow
+                </TextButton>
+              </div>
+            }
+          >
+            {question.detail}
+          </Notice>
+        </div>
+      )}
       {failure && (
         <div className="mt-5">
           <Notice
