@@ -1,9 +1,11 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@/styles/global.css';
+import { createPageTools } from '@/ai/page-tools';
+import { createServerClient } from '@/ai/server-client';
+import { createClaudeService } from '@/ai/service';
 import { createChatController } from '@/chat/controller';
 import { createConversationStore } from '@/chat/conversation-store';
-import { unconnectedService } from '@/chat/service';
 import { createBrowserContext } from '@/context/browser-context';
 import { chromeTabs } from '@/context/chrome-tabs';
 import { createSettingsController } from '@/settings/controller';
@@ -16,8 +18,12 @@ import { chromePlatform } from './platform';
 const root = document.getElementById('root');
 if (!root) throw new Error('The side panel page has no #root element.');
 
+const service = createClaudeService({
+  server: createServerClient(),
+  openPage: createPageTools({ tabs: chromeTabs, capture: chromePlatform.capture }),
+});
 const chat = createChatController({
-  service: unconnectedService,
+  service,
   store: createConversationStore(localArea),
 });
 const settings = createSettingsController(localArea);
@@ -27,6 +33,7 @@ void chat.load();
 void settings.load();
 void shortcuts.load();
 context.start();
+service.start();
 
 createRoot(root).render(
   <StrictMode>

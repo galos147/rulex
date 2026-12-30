@@ -1,9 +1,9 @@
 import type { PageSnapshot } from '@/dom/types';
-import { sendRequest } from '@/messaging/client';
 import { errorMessage } from '@/messaging/errors';
-import { createRequest, type RulexRequest } from '@/messaging/protocol';
+import type { RulexRequest } from '@/messaging/protocol';
 import { createStore, type ReadableStore } from '@/store';
 import { connectToPage } from './connect';
+import { CHANGED, readTab } from './read-tab';
 
 export interface BrowserTab {
   id: number;
@@ -43,7 +43,6 @@ export interface BrowserContext extends ReadableStore<ContextState> {
   readPage: () => Promise<PageReading>;
 }
 
-const READ_TIMEOUT_MS = 10_000;
 const LOADING_RECHECK_MS = 1000;
 
 export function createBrowserContext(gateway: TabGateway): BrowserContext {
@@ -94,36 +93,11 @@ export function createBrowserContext(gateway: TabGateway): BrowserContext {
       };
     },
     readPage: async () => {
-      const state = await refresh();
-      if (state.status === 'restricted') {
-        return {
-          ok: false,
-          reason: 'restricted',
-          message: 'Chrome doesn’t allow this page to be read.',
-        };
-      }
-      if (state.status === 'loading') {
-        return { ok: false, reason: 'loading', message: 'The page is still loading.' };
-      }
-      if (state.status === 'error') return { ok: false, reason: 'failed', message: state.message };
-
-      const { tab } = state;
-      const reply = await sendRequest(
-        createRequest('content/read-page'),
-        (request) => gateway.send(tab.id, request),
-        READ_TIMEOUT_MS,
-      );
-      const now = await gateway.getActiveTab().catch(() => null);
-      if (now?.id !== tab.id || now.url !== tab.url) {
-        return {
-          ok: false,
-          reason: 'changed',
-          message: 'The page changed while it was being read.',
-        };
-      }
-      return reply.ok
-        ? { ok: true, page: reply.data, tab: now }
-        : { ok: false, reason: 'failed', message: reply.error.message };
+      const { tab } = await refresh();
+      const reading = await readTab(gateway, tab);
+      if (!reading.ok) return reading;
+      const active = await gateway.getActiveTab().catch(() => null);
+      return active?.id === tab?.id ? reading : CHANGED;
     },
   };
 }

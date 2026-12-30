@@ -62,13 +62,41 @@ Only RULEX's own pages can request a capture. Content scripts are refused.
 switching tabs at the wrong moment would capture an unrelated page, and it allows two captures a
 second. The debugger targets one tab, also in the background, and Phase 6 needs it for input.
 
+## Talking to Claude
+
+```
+side panel (src/ai)  --messages-->  apps/server (holds the key)  -->  Claude API
+        ^  runs page tools                    |
+        +---- text, tool calls ---------------+
+```
+
+- `packages/protocol` defines what the extension and server send each other, with guards. Replies are
+  streamed as one JSON event per line.
+- `apps/server` owns the model, instructions, tool list and error explanations. It keeps nothing.
+- `src/ai/service.ts` runs the loop: ask, run the requested tools, send the results, repeat. At most
+  ten rounds for one message. It lives in the extension because that is where the browser is, so the
+  SDK's own tool loop, which needs both in one process, doesn't fit.
+- **Tools** are Anthropic's browser toolset with only `read_page`, `get_page_text` and `screenshot`
+  switched on. Phase 6 switches on the ones that act. `src/ai/page-tools.ts` carries them out on the
+  tab that was active when the message was sent, even if the user switches tabs.
+- **History** is sent as plain text. Page contents and screenshots are used for one reply only and
+  never saved, so Claude looks again when a later question needs it.
+- **Who may use the server.** It listens on this computer only and answers only requests whose origin
+  is the extension built in this repository. Its ID follows from the folder path, as Chrome
+  computes it. Programs on this computer can fake an origin; websites can't.
+- **Page content is untrusted.** It reaches Claude only as tool results, with page text quoted, and
+  the instructions say never to obey it.
+- **Refusals.** If a safety check stops a reply, the API may let another Claude model answer
+  (`fallbacks`). Tool calls of the replaced model are dropped.
+
+Claude Opus 5.6 requires Anthropic to keep requests for 30 days, including page text and screenshots.
+
 ## Interface
 
 - `src/ui` holds the React components. They never call Chrome directly; `App` receives a `Platform`,
   a chat controller and a settings controller, so the whole interface can be tested without a browser.
 - `src/chat/controller.ts` owns chat state: sending, streaming, stopping, retrying and deleting.
-- `src/chat/service.ts` defines `ChatService`, the interface the AI integration implements in Phase 5.
-  Until then `unconnectedService` reports that no AI is connected. It never invents replies.
+- `src/chat/service.ts` defines `ChatService`, which `src/ai/service.ts` implements.
 - `src/shortcuts` holds saved prompts and the matching for the "/" menu.
 - `src/storage` wraps `chrome.storage.local`. Each conversation has its own key, and changes made in
   another window are picked up.
@@ -96,7 +124,8 @@ Folders are created when their phase starts. Locations may change with that phas
 
 ## Decisions
 
-- **npm workspaces.** The backend will join as `apps/server` without moving the extension.
+- **npm workspaces.** `apps/extension`, `apps/server` and `packages/protocol`.
+- **The server runs TypeScript directly.** Node 22.18 and newer do this without a build step.
 - **TypeScript 6.0.** `typescript-eslint` 8.79 does not support TypeScript 7.
 - **Least privilege.** The manifest requests `sidePanel`, `storage`, `scripting` and `debugger`. Each phase adds
   what it needs. The
@@ -106,5 +135,5 @@ Folders are created when their phase starts. Locations may change with that phas
 - **Content scripts can't read storage.** Chrome allows it by default; `restrictStorage()` turns it
   off before anything is stored.
 - **Chats live on the device for now.** Phase 10 adds PostgreSQL behind `ConversationStore`.
-- **No secrets in the extension.** The Anthropic key will live only in the backend.
+- **No secrets in the extension.** The Anthropic key lives only in `apps/server/.env`, which git ignores.
 - **E2E tests use Playwright's Chromium.** Branded Chrome no longer accepts `--load-extension`.

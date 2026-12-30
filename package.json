@@ -4,17 +4,19 @@
   "version": "0.1.0",
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
   },
   "workspaces": [
-    "apps/*"
+    "apps/*",
+    "packages/*"
   ],
   "scripts": {
     "dev": "npm run dev -w @rulex/extension",
+    "server": "npm start -w @rulex/server",
     "build": "npm run build -w @rulex/extension",
     "zip": "npm run zip -w @rulex/extension",
-    "typecheck": "npm run typecheck -w @rulex/extension",
-    "test": "npm run test -w @rulex/extension",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm run test --workspaces --if-present",
     "test:e2e": "npm run test:e2e -w @rulex/extension",
     "lint": "eslint .",
     "format": "prettier --write .",

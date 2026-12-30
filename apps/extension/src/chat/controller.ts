@@ -1,7 +1,7 @@
 import { errorMessage } from '@/messaging/errors';
 import { createStore, type ReadableStore } from '@/store';
 import type { ConversationStore } from './conversation-store';
-import { ChatServiceError, type ChatFailure, type ChatService } from './service';
+import { ChatServiceError, type ChatFailure, type ChatService, type Connection } from './service';
 import type { Conversation, Message } from './types';
 
 export interface ChatState {
@@ -13,11 +13,13 @@ export interface ChatState {
   activeId: string | null;
   /** Text received so far for each conversation that is waiting for a reply. */
   replies: Readonly<Record<string, string>>;
+  /** What RULEX is doing in each of those conversations, when it isn't writing. */
+  activities: Readonly<Record<string, string>>;
   failures: Readonly<Record<string, ChatFailure>>;
 }
 
 export interface ChatController extends ReadableStore<ChatState> {
-  readonly connected: boolean;
+  readonly connection: ReadableStore<Connection>;
   load: () => Promise<void>;
   send: (text: string) => void;
   retry: () => void;
@@ -41,6 +43,7 @@ export function createChatController(deps: {
     conversations: [],
     activeId: null,
     replies: {},
+    activities: {},
     failures: {},
   });
   const running = new Map<string, AbortController>();
@@ -89,7 +92,8 @@ export function createChatController(deps: {
 
   const endReply = (id: string) => {
     running.delete(id);
-    patch({ replies: without(store.getState().replies, [id]) });
+    const { replies, activities } = store.getState();
+    patch({ replies: without(replies, [id]), activities: without(activities, [id]) });
   };
 
   const fail = (id: string, failure: ChatFailure) => {
@@ -114,6 +118,11 @@ export function createChatController(deps: {
           const current = store.getState().replies;
           patch({ replies: { ...current, [id]: (current[id] ?? '') + chunk } });
         },
+        onActivity: (activity) => {
+          if (!isCurrent()) return;
+          const others = without(store.getState().activities, [id]);
+          patch({ activities: activity === null ? others : { ...others, [id]: activity } });
+        },
       });
       if (!isCurrent()) return;
       endReply(id);
@@ -135,11 +144,12 @@ export function createChatController(deps: {
       running.get(id)?.abort();
       running.delete(id);
     }
-    const { conversations, activeId, replies, failures } = store.getState();
+    const { conversations, activeId, replies, activities, failures } = store.getState();
     patch({
       conversations: conversations.filter((c) => !ids.includes(c.id)),
       activeId: activeId !== null && ids.includes(activeId) ? null : activeId,
       replies: without(replies, ids),
+      activities: without(activities, ids),
       failures: without(failures, ids),
     });
   };
@@ -164,7 +174,7 @@ export function createChatController(deps: {
   return {
     getState: store.getState,
     subscribe: store.subscribe,
-    connected: service.connected,
+    connection: service.connection,
 
     load: async () => {
       patch({ load: 'loading' });

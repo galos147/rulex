@@ -8,12 +8,13 @@ interface MessageListProps {
   messages: readonly Message[];
   /** Text so far when a reply is on its way, otherwise undefined. */
   reply: string | undefined;
+  activity: string | undefined;
   failure: ChatFailure | undefined;
   onRetry: () => void;
 }
 
 const FAILURE_TITLES: Record<ChatErrorCode, string> = {
-  NOT_CONNECTED: 'No AI connected',
+  NOT_CONNECTED: 'Not connected',
   STOPPED: 'Stopped',
   NO_REPLY: 'No reply yet',
   FAILED: 'RULEX couldn’t reply',
@@ -22,7 +23,7 @@ const FAILURE_TITLES: Record<ChatErrorCode, string> = {
 /** How close to the end, in pixels, still counts as reading the latest message. */
 const FOLLOW_DISTANCE = 48;
 
-export function MessageList({ messages, reply, failure, onRetry }: MessageListProps) {
+export function MessageList({ messages, reply, activity, failure, onRetry }: MessageListProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
 
@@ -30,7 +31,7 @@ export function MessageList({ messages, reply, failure, onRetry }: MessageListPr
   useEffect(() => {
     const element = scroller.current;
     if (element && following.current) element.scrollTop = element.scrollHeight;
-  }, [messages, reply, failure]);
+  }, [messages, reply, activity, failure]);
 
   return (
     <div
@@ -44,20 +45,15 @@ export function MessageList({ messages, reply, failure, onRetry }: MessageListPr
         {messages.map((message) => (
           <MessageBubble key={message.id} role={message.role} text={message.text} />
         ))}
-        {reply !== undefined &&
-          (reply ? <MessageBubble role="assistant" text={reply} /> : <Thinking />)}
+        {reply && <MessageBubble role="assistant" text={reply} />}
+        {reply !== undefined && (!reply || activity) && <Thinking activity={activity} />}
       </div>
       {failure && (
         <div className="mt-5">
           <Notice
             tone={failure.code === 'FAILED' ? 'danger' : 'neutral'}
             title={FAILURE_TITLES[failure.code]}
-            action={
-              // Retrying can't help until a version with an AI connection is installed.
-              failure.code !== 'NOT_CONNECTED' && (
-                <TextButton onClick={onRetry}>Try again</TextButton>
-              )
-            }
+            action={<TextButton onClick={onRetry}>Try again</TextButton>}
           >
             {failure.message}
           </Notice>
@@ -84,10 +80,9 @@ function MessageBubble({ role, text }: Pick<Message, 'role' | 'text'>) {
   );
 }
 
-function Thinking() {
+function Thinking({ activity }: { activity: string | undefined }) {
   return (
     <div className="flex h-6 items-center gap-1.5">
-      <span className="sr-only">RULEX is thinking</span>
       {[0, 1, 2].map((index) => (
         <span
           key={index}
@@ -96,6 +91,9 @@ function Thinking() {
           style={{ animationDelay: `${String(index * 160)}ms` }}
         />
       ))}
+      <span className={activity ? 'ml-1 text-muted' : 'sr-only'}>
+        {activity ?? 'RULEX is thinking'}
+      </span>
     </div>
   );
 }

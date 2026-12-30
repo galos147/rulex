@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createChatController } from '@/chat/controller';
 import { createConversationStore } from '@/chat/conversation-store';
-import { unconnectedService, type ChatService } from '@/chat/service';
+import type { ChatService } from '@/chat/service';
 import type { KeyValueArea } from '@/storage/area';
-import { manualService, memoryArea } from './helpers';
+import { manualService, memoryArea, offlineService } from './helpers';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -21,7 +21,7 @@ async function start(service: ChatService, area: KeyValueArea = memoryArea().are
 describe('chat controller', () => {
   it('saves the message and reports honestly that the AI is not connected', async () => {
     const { area } = memoryArea();
-    const { chat, active, activeId } = await start(unconnectedService, area);
+    const { chat, active, activeId } = await start(offlineService, area);
     chat.send('  Find a flight\nto Oslo  ');
     await flush();
     expect(active()?.title).toBe('Find a flight to Oslo');
@@ -30,12 +30,12 @@ describe('chat controller', () => {
     ]);
     expect(chat.getState().failures[activeId()]?.code).toBe('NOT_CONNECTED');
 
-    const reopened = await start(unconnectedService, area);
+    const reopened = await start(offlineService, area);
     expect(reopened.chat.getState().conversations).toHaveLength(1);
   });
 
   it('ignores blank messages', async () => {
-    const { chat } = await start(unconnectedService);
+    const { chat } = await start(offlineService);
     chat.send('  \n ');
     expect(chat.getState().conversations).toHaveLength(0);
   });
@@ -52,6 +52,20 @@ describe('chat controller', () => {
     await flush();
     expect(chat.getState().replies).toEqual({});
     expect(active()?.messages.at(-1)).toMatchObject({ role: 'assistant', text: 'Hello!' });
+  });
+
+  it('shows what RULEX is doing until the reply ends', async () => {
+    const { service, call } = manualService();
+    const { chat, activeId } = await start(service);
+    chat.send('Hi');
+    call(0).options.onActivity('Reading the page…');
+    expect(chat.getState().activities).toEqual({ [activeId()]: 'Reading the page…' });
+    call(0).options.onActivity(null);
+    expect(chat.getState().activities).toEqual({});
+    call(0).options.onActivity('Reading the page…');
+    chat.stop();
+    call(0).options.onActivity('Too late');
+    expect(chat.getState().activities).toEqual({});
   });
 
   it('does not send twice while a reply is on its way', async () => {
@@ -130,8 +144,8 @@ describe('chat controller', () => {
 
   it('follows changes made in another window', async () => {
     const { area } = memoryArea();
-    const one = await start(unconnectedService, area);
-    const two = await start(unconnectedService, area);
+    const one = await start(offlineService, area);
+    const two = await start(offlineService, area);
     one.chat.send('Shared');
     await flush();
     expect(two.chat.getState().conversations.map((c) => c.title)).toEqual(['Shared']);
@@ -141,15 +155,12 @@ describe('chat controller', () => {
   });
 
   it('skips damaged records and reports load and save failures', async () => {
-    const damaged = await start(
-      unconnectedService,
-      memoryArea({ 'conversation:x': { id: 'x' } }).area,
-    );
+    const damaged = await start(offlineService, memoryArea({ 'conversation:x': { id: 'x' } }).area);
     expect(damaged.chat.getState()).toMatchObject({ load: 'ready', conversations: [] });
 
     const { area } = memoryArea();
     const getAll = vi.fn(area.getAll).mockRejectedValueOnce(new Error('disk'));
-    const broken = await start(unconnectedService, {
+    const broken = await start(offlineService, {
       ...area,
       getAll,
       set: () => Promise.reject(new Error('quota')),

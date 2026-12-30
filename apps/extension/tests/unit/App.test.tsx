@@ -2,13 +2,13 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it } from 'vitest';
 import { createChatController } from '@/chat/controller';
 import { createConversationStore } from '@/chat/conversation-store';
-import { unconnectedService, type ChatService } from '@/chat/service';
+import type { ChatService } from '@/chat/service';
 import { createBrowserContext, type TabGateway } from '@/context/browser-context';
 import type { CaptureResult } from '@/screenshot/types';
 import { createSettingsController } from '@/settings/controller';
 import { createShortcutsController } from '@/shortcuts/controller';
 import { App } from '@/ui/App';
-import { manualService, memoryArea } from './helpers';
+import { manualService, memoryArea, offlineService } from './helpers';
 
 // jsdom has no layout, so it does not implement scrolling.
 Element.prototype.scrollIntoView = () => undefined;
@@ -45,7 +45,8 @@ const tabs: TabGateway = {
               ],
             },
     }),
-  getTab: () => Promise.resolve(null),
+  getTab: () =>
+    Promise.resolve({ id: 1, windowId: 1, url: 'https://a.test/', title: 'Shop', loading: false }),
   inject: () => Promise.resolve(),
   onChange: () => () => undefined,
 };
@@ -67,7 +68,7 @@ const captured: CaptureResult = {
   },
 };
 
-async function renderApp(service: ChatService = unconnectedService) {
+async function renderApp(service: ChatService = offlineService) {
   const { area } = memoryArea();
   const chat = createChatController({ service, store: createConversationStore(area) });
   const settings = createSettingsController(area);
@@ -109,9 +110,10 @@ describe('App', () => {
     await send('Hello');
     expect(input().value).toBe('');
     expect(within(screen.getByRole('log')).getByText('Hello')).toBeTruthy();
-    expect(await screen.findByText('No AI connected')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(await screen.findByText('Not connected', { selector: 'p' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
     click('New chat');
+    expect(screen.getByText('Start the server.')).toBeTruthy();
     expect(document.activeElement).toBe(input());
   });
 

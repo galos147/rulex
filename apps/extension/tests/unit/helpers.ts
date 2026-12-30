@@ -1,5 +1,11 @@
-import type { ChatService, ReplyOptions } from '@/chat/service';
+import {
+  ChatServiceError,
+  type ChatService,
+  type Connection,
+  type ReplyOptions,
+} from '@/chat/service';
 import type { KeyValueArea, StorageChanges } from '@/storage/area';
+import { createStore } from '@/store';
 
 /** In-memory stand-in for chrome.storage.local, including its change events. */
 export function memoryArea(initial: Record<string, unknown> = {}) {
@@ -34,6 +40,12 @@ export function memoryArea(initial: Record<string, unknown> = {}) {
   return { area, items };
 }
 
+/** What the chat sees while the RULEX server isn't running. */
+export const offlineService: ChatService = {
+  connection: createStore<Connection>({ status: 'offline', message: 'Start the server.' }),
+  reply: () => Promise.reject(new ChatServiceError('NOT_CONNECTED', 'Start the server.')),
+};
+
 /** A service whose replies the test controls. */
 export function manualService() {
   const calls: {
@@ -43,7 +55,7 @@ export function manualService() {
     reject: (error: Error) => void;
   }[] = [];
   const service: ChatService = {
-    connected: true,
+    connection: createStore<Connection>({ status: 'ready' }),
     reply: (messages, options) =>
       new Promise((resolve, reject) => {
         calls.push({ texts: messages.map((m) => m.text), options, resolve, reject });

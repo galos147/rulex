@@ -1,5 +1,5 @@
 import type { ChatController, ChatState } from '@/chat/controller';
-import type { ChatFailure } from '@/chat/service';
+import type { ChatFailure, Connection } from '@/chat/service';
 import type { ContextState } from '@/context/browser-context';
 import type { Settings } from '@/settings/controller';
 import type { Shortcut } from '@/shortcuts/controller';
@@ -12,6 +12,7 @@ import { Notice } from './Notice';
 interface ChatViewProps {
   chat: ChatController;
   state: ChatState;
+  connection: Connection;
   sendKey: Settings['sendKey'];
   shortcuts: readonly Shortcut[];
   onCreateShortcut: () => void;
@@ -22,11 +23,12 @@ interface ChatViewProps {
 }
 
 export function ChatView(props: ChatViewProps) {
-  const { chat, state, sendKey, shortcuts, onCreateShortcut } = props;
+  const { chat, state, connection, sendKey, shortcuts, onCreateShortcut } = props;
   const { page, onOpenPage, draft, onDraftChange } = props;
   const { activeId, load, saveFailed } = state;
   const conversation = state.conversations.find((c) => c.id === activeId);
   const reply = activeId === null ? undefined : state.replies[activeId];
+  const activity = activeId === null ? undefined : state.activities[activeId];
   const busy = reply !== undefined;
 
   // A chat can end on an unanswered message, for example when the panel closed mid-reply.
@@ -41,7 +43,7 @@ export function ChatView(props: ChatViewProps) {
   return (
     <>
       <AgentStatus
-        agent={agentState(chat.connected, busy, failure)}
+        agent={agentState(connection, busy, failure)}
         page={page}
         onOpenPage={onOpenPage}
       />
@@ -62,11 +64,12 @@ export function ChatView(props: ChatViewProps) {
           key={conversation.id}
           messages={conversation.messages}
           reply={reply}
+          activity={activity}
           failure={failure}
           onRetry={chat.retry}
         />
       ) : (
-        <EmptyChat connected={chat.connected} />
+        <EmptyChat connection={connection} />
       )}
       {saveFailed && (
         <div className="px-3 pb-3">
@@ -95,25 +98,25 @@ export function ChatView(props: ChatViewProps) {
   );
 }
 
-function EmptyChat({ connected }: { connected: boolean }) {
+function EmptyChat({ connection }: { connection: Connection }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col justify-end overflow-y-auto px-4 pb-6">
       <h2 className="text-2xl font-semibold tracking-tight text-balance">What do you want done?</h2>
       <p className="mt-2 text-muted">
-        {connected
-          ? 'Describe a task in your own words.'
-          : 'This version has no AI yet. You can write messages and keep them, but RULEX won’t reply.'}
+        {connection.status === 'offline'
+          ? connection.message
+          : 'Ask about the page you’re on, or anything else. RULEX can look at pages, but can’t click or type yet.'}
       </p>
     </div>
   );
 }
 
 function agentState(
-  connected: boolean,
+  connection: Connection,
   busy: boolean,
   failure: ChatFailure | undefined,
 ): AgentState {
   if (busy) return 'working';
-  if (!connected) return 'offline';
+  if (connection.status !== 'ready') return connection.status;
   return failure?.code === 'FAILED' ? 'failed' : 'ready';
 }

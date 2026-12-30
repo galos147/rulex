@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import type { Connection } from '@/chat/service';
 import type { Settings } from '@/settings/controller';
 import { TextButton } from './buttons';
 import { StatusRow } from './StatusRow';
@@ -8,6 +9,7 @@ interface SettingsViewProps {
   settings: Settings;
   onChange: (changes: Partial<Settings>) => void;
   onManageShortcuts: () => void;
+  connection: Connection;
   background: ConnectionStatus;
   page: ConnectionStatus;
   version: string;
@@ -20,6 +22,7 @@ export function SettingsView(props: SettingsViewProps) {
     settings,
     onChange,
     onManageShortcuts,
+    connection,
     background,
     page,
     version,
@@ -57,6 +60,15 @@ export function SettingsView(props: SettingsViewProps) {
       <Section title="Connections">
         <ul className="divide-y divide-line">
           <StatusRow
+            id="ai-status"
+            label="Claude"
+            status={toStatus(connection)}
+            unavailable={{
+              text: 'Not connected',
+              hint: connection.status === 'offline' ? connection.message : '',
+            }}
+          />
+          <StatusRow
             id="background-status"
             label="Service worker"
             status={background}
@@ -81,6 +93,11 @@ export function SettingsView(props: SettingsViewProps) {
   );
 }
 
+function toStatus({ status }: Connection): ConnectionStatus {
+  if (status === 'checking') return { state: 'loading' };
+  return { state: status === 'ready' ? 'connected' : 'unavailable' };
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
@@ -99,7 +116,7 @@ function DeleteAll({ count, onDelete }: { count: number; onDelete: () => void })
       <p className="mb-3 text-muted">
         {confirming
           ? `Delete ${amount}? This can’t be undone.`
-          : `${amount} stored on this device only.`}
+          : `${amount} stored on this device. When you ask for a reply, RULEX sends that chat to Anthropic, along with what it needs from the page.`}
       </p>
       {confirming ? (
         <div className="flex gap-2">

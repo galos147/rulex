@@ -37,6 +37,7 @@ export function App({ chat, settings, shortcuts, context, platform }: AppProps) 
   const preferences = useSyncExternalStore(settings.subscribe, settings.getState);
   const shortcutsState = useSyncExternalStore(shortcuts.subscribe, shortcuts.getState);
   const background = useConnectionStatus(platform.checkBackground, never);
+  const connection = useSyncExternalStore(chat.connection.subscribe, chat.connection.getState);
   const page = useSyncExternalStore(context.subscribe, context.getState);
 
   const showChat = () => {
@@ -76,6 +77,7 @@ export function App({ chat, settings, shortcuts, context, platform }: AppProps) 
           <ChatView
             chat={chat}
             state={chatState}
+            connection={connection}
             sendKey={preferences.sendKey}
             shortcuts={shortcutsState.items}
             onCreateShortcut={() => {
@@ -113,6 +115,7 @@ export function App({ chat, settings, shortcuts, context, platform }: AppProps) 
             settings={preferences}
             onChange={settings.update}
             onManageShortcuts={showShortcuts}
+            connection={connection}
             background={background}
             page={toConnection(page)}
             version={platform.version}
