@@ -117,6 +117,7 @@ describe('reading Claude’s calls', () => {
       target: { x: 2, y: 4 },
     });
     expect(parse('scroll', { target, scroll_direction: 'down' })).toMatchObject({ notches: 3 });
+    expect(parse('scroll', { scroll_direction: 'up' })).toMatchObject({ at: null });
     expect(parse('form_input', { target: { type: 'ref', ref: 'e1' }, value: false })).toEqual({
       kind: 'set_value',
       ref: 'e1',
@@ -195,6 +196,17 @@ describe('action engine', () => {
       title: 'Shop',
     });
     expect(events()).toEqual(['mouseMoved', 'mousePressed', 'mouseReleased']);
+  });
+
+  it('scrolls in the middle of the page when no place is given', async () => {
+    const { send, act } = setup();
+    send.mockResolvedValue({ cssVisualViewport: { clientWidth: 800, clientHeight: 600 } });
+    const scroll: BrowserAction = { kind: 'scroll', at: null, direction: 'down', notches: 3 };
+    expect(await act(scroll)).toMatchObject({ status: 'done' });
+    const wheel = send.mock.calls.find(([, , params]) => params?.type === 'mouseWheel');
+    expect(wheel?.[2]).toMatchObject({ x: 400, y: 300 });
+    send.mockResolvedValue({});
+    expect(await act(scroll)).toMatchObject({ status: 'failed' });
   });
 
   it('needs an agreement to exactly this target', async () => {

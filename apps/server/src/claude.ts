@@ -1,11 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type {
-  AgentMessage,
-  ContentBlock,
-  ReplyError,
-  ReplyEvent,
-  ServerStatus,
-} from '@rulex/protocol';
+import type { ContentBlock, ReplyError, ReplyEvent } from '@rulex/protocol';
+import { failed, notConnected, type Model } from './model.ts';
 import { SYSTEM_PROMPT } from './prompt.ts';
 
 const MODEL = 'claude-opus-5-6';
@@ -33,20 +28,16 @@ const BROWSER: Toolset = {
   },
 };
 
-export interface Claude {
-  /** Checks the sign-in with a free request. */
-  status: () => Promise<ServerStatus>;
-  /** Never throws; problems arrive as an `error` event. */
-  reply: (messages: AgentMessage[], signal: AbortSignal) => AsyncGenerator<ReplyEvent>;
-}
-
-export function createClaude(client: Anthropic, log: (error: unknown) => void): Claude {
+export function createClaude(client: Anthropic, log: (error: unknown) => void): Model {
   const explain = (error: unknown): ReplyError => {
     log(error);
     return explainError(error);
   };
 
   return {
+    name: 'Claude',
+
+    // This request is free.
     status: async () => {
       try {
         await client.models.retrieve(MODEL);
@@ -112,14 +103,6 @@ function afterFallback(content: Anthropic.Beta.BetaContentBlock[]) {
 }
 
 const TOO_LONG = 'This chat has become too long. Start a new chat to continue.';
-
-function failed(message: string): ReplyError {
-  return { type: 'error', code: 'failed', message };
-}
-
-function notConnected(message: string): ReplyError {
-  return { type: 'error', code: 'not_connected', message };
-}
 
 function explainError(error: unknown): ReplyError {
   if (error instanceof Anthropic.APIConnectionError) {

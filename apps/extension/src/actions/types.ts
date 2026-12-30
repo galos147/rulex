@@ -14,7 +14,8 @@ export type ScrollDirection = 'up' | 'down' | 'left' | 'right';
 export type BrowserAction =
   | { kind: 'click'; target: Target; count: 1 | 2 | 3 }
   | { kind: 'hover'; target: Target }
-  | { kind: 'scroll'; at: Point; direction: ScrollDirection; notches: number }
+  /** Without a place, in the middle of the page. */
+  | { kind: 'scroll'; at: Point | null; direction: ScrollDirection; notches: number }
   | { kind: 'scroll_to'; ref: string }
   | { kind: 'type'; text: string }
   /** Key combinations pressed one after the other, such as "ctrl+a". */
@@ -91,7 +92,7 @@ function isAction(value: unknown): value is BrowserAction {
       return isTarget(value.target);
     case 'scroll':
       return (
-        isPoint(value.at) &&
+        (value.at === null || isPoint(value.at)) &&
         ['up', 'down', 'left', 'right'].includes(String(value.direction)) &&
         Number.isFinite(value.notches)
       );

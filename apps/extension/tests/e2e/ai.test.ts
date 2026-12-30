@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { browser } from 'wxt/browser';
+import { call, startFakeChat } from '../../../server/tests/fake-chat';
 import { startFakeClaude } from '../../../server/tests/fake-claude';
 import { ACTION_PAGE, SHOP_PAGE } from './pages';
 
@@ -20,17 +21,22 @@ let context: BrowserContext;
 let panel: Page;
 let site: Page;
 
-async function startServer() {
+async function startServer(settings = {}, connected = 'Connected to Claude') {
   const child = spawn(process.execPath, ['src/main.ts'], {
     cwd: SERVER_FOLDER,
-    env: { ...process.env, ANTHROPIC_API_KEY: 'test-key', ANTHROPIC_BASE_URL: fake.url },
+    env: {
+      ...process.env,
+      ANTHROPIC_API_KEY: 'test-key',
+      ANTHROPIC_BASE_URL: fake.url,
+      ...settings,
+    },
   });
   server = child;
   await new Promise<void>((resolve, reject) => {
     let output = '';
     const read = (chunk: Buffer) => {
       output += chunk.toString();
-      if (output.includes('Connected to Claude')) resolve();
+      if (output.includes(connected)) resolve();
     };
     child.stdout.on('data', read);
     child.stderr.on('data', read);
@@ -187,6 +193,56 @@ test('acts on the page after the user agrees, and buys nothing without a yes', a
   await press('Allow');
   await expect(panel.getByRole('log')).toContainText('Bought.', { timeout: 15_000 });
   expect((await log()).filter((entry) => entry === 'click buy true')).toHaveLength(1);
+});
+
+test('works with a model from another service, without contacting Claude', async () => {
+  const chat = await startFakeChat();
+  try {
+    const stopped = new Promise((resolve) => server?.once('exit', resolve));
+    server?.kill();
+    await stopped;
+    await startServer(
+      { RULEX_MODEL_URL: chat.url, RULEX_MODEL_NAME: 'granite', RULEX_MODEL_TOKEN: 'token' },
+      'Connected to granite',
+    );
+    await site.goto('https://shop.example/order');
+    const lastRequest = () => chat.requests.at(-1)?.messages ?? [];
+    const use = (...calls: [string, object][]) => ({
+      deltas: calls.map(([name, input], index) =>
+        call(index, `${name}-${String(index)}`, name, JSON.stringify(input)),
+      ),
+      finish: 'tool_calls',
+    });
+    chat.plan(use(['read_page', {}], ['screenshot', {}]), { deltas: [{ content: 'Read.' }] });
+    await send('What is this page?');
+    await expect(panel.getByRole('log')).toContainText('Read.', { timeout: 15_000 });
+    const [, , , reading, , picture] = lastRequest();
+    expect(JSON.stringify(picture)).toContain('data:image/webp;base64,');
+
+    const ref = (pattern: RegExp) => pattern.exec(String(reading?.content))?.[1];
+    chat.plan(
+      use(
+        ['form_input', { ref: ref(/"Name" \[(e\d+)\]/), value: 'Dana' }],
+        ['form_input', { ref: ref(/"Gift wrap" \[(e\d+)\]/), value: 'true' }],
+        ['left_click', { ref: ref(/"Next" \[(e\d+)\]/) }],
+        ['scroll', { scroll_direction: 'down' }],
+      ),
+      { deltas: [{ content: 'Filled in.' }] },
+    );
+    await send('Fill it in');
+    await expect(
+      panel.getByRole('group', { name: 'Let RULEX act on shop.example?' }),
+    ).toBeVisible();
+    await press('Allow');
+    await expect(panel.getByRole('log')).toContainText('Filled in.', { timeout: 15_000 });
+    await expect(site.getByLabel('Name')).toHaveValue('Dana');
+    await expect(site.getByLabel('Gift wrap')).toBeChecked();
+    expect(await log()).toContain('click next true');
+    expect(await site.evaluate(() => scrollY)).toBeGreaterThan(0);
+    expect(fake.requests).toHaveLength(0);
+  } finally {
+    await chat.close();
+  }
 });
 
 test('does nothing after a stop during a question', async () => {

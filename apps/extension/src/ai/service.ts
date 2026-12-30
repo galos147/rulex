@@ -104,7 +104,7 @@ export function createClaudeService(deps: {
         if (stopReason !== 'tool_use') {
           if (stopReason === 'max_tokens') write('\n\n[This reply was too long and was cut off.]');
           if (!reply.trim()) {
-            throw new ChatServiceError('FAILED', 'Claude sent an empty reply. Try again.');
+            throw new ChatServiceError('FAILED', 'The model sent an empty reply. Try again.');
           }
           return reply;
         }

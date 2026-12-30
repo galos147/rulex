@@ -1,5 +1,6 @@
 import type { BrowserTab } from '@/context/browser-context';
 import { redactUrl } from '@/dom/sensitive';
+import { isRecord } from '@/guards';
 import { errorMessage } from '@/messaging/errors';
 import { isLocalAddress, parseAddress } from './address';
 import { parseKey } from './keys';
@@ -66,6 +67,16 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
   const mouse = (tabId: number, type: string, { x, y }: Point, extra = {}) =>
     send(tabId, 'Input.dispatchMouseEvent', { type, x, y, ...extra });
 
+  const middle = async (tabId: number): Promise<Point> => {
+    const metrics = await send(tabId, 'Page.getLayoutMetrics', {});
+    const view = isRecord(metrics) ? metrics.cssVisualViewport : null;
+    const { clientWidth, clientHeight } = isRecord(view) ? view : {};
+    if (typeof clientWidth !== 'number' || typeof clientHeight !== 'number') {
+      throw new Error('The size of the page is unknown.');
+    }
+    return { x: clientWidth / 2, y: clientHeight / 2 };
+  };
+
   /** Returns the description, or a result when the action must not go on. */
   const inspect = async (
     request: ActionRequest,
@@ -125,8 +136,9 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
         const distance = notches * NOTCH_PIXELS;
         const sign = action.direction === 'up' || action.direction === 'left' ? -1 : 1;
         const sideways = action.direction === 'left' || action.direction === 'right';
+        const at = action.at ?? (await middle(tabId));
         await checkTab(request);
-        await mouse(tabId, 'mouseWheel', action.at, {
+        await mouse(tabId, 'mouseWheel', at, {
           deltaX: sideways ? sign * distance : 0,
           deltaY: sideways ? 0 : sign * distance,
         });

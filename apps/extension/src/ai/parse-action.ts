@@ -44,7 +44,7 @@ export function parseAction(
       const notches = typeof input.scroll_amount === 'number' ? input.scroll_amount : 3;
       return {
         kind: 'scroll',
-        at: position(input.target),
+        at: input.target === undefined ? null : position(input.target),
         direction: direction as ScrollDirection,
         notches,
       };

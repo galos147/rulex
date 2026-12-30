@@ -62,10 +62,10 @@ Only RULEX's own pages can request a capture. Content scripts are refused.
 switching tabs at the wrong moment would capture an unrelated page, and it allows two captures a
 second. The debugger targets one tab, also in the background, and actions need it for input.
 
-## Talking to Claude
+## Talking to the model
 
 ```
-side panel (src/ai)  --messages-->  apps/server (holds the key)  -->  Claude API
+side panel (src/ai)  --messages-->  apps/server (holds the key)  -->  Claude or another model
         ^  runs page tools                    |
         +---- text, tool calls ---------------+
 ```
@@ -76,7 +76,7 @@ side panel (src/ai)  --messages-->  apps/server (holds the key)  -->  Claude API
 - `src/ai/service.ts` runs the loop: ask, run the requested tools, send the results, repeat. At most
   25 rounds for one message. It lives in the extension because that is where the browser is, so the
   SDK's own tool loop, which needs both in one process, doesn't fit.
-- **Tools** are Anthropic's browser toolset, with the members RULEX can't carry out switched off.
+- **Tools** for Claude are Anthropic's browser toolset, with the members RULEX can't carry out switched off.
   `src/ai/page-tools.ts` carries them out on the
   tab that was active when the message was sent, even if the user switches tabs.
 - **History** is sent as plain text. Page contents and screenshots are used for one reply only and
@@ -90,6 +90,28 @@ side panel (src/ai)  --messages-->  apps/server (holds the key)  -->  Claude API
   (`fallbacks`). Tool calls of the replaced model are dropped.
 
 Claude Opus 5.6 requires Anthropic to keep requests for 30 days, including page text and screenshots.
+
+### Other models
+
+`apps/server/src/model.ts` is what the rest of the server knows about a model. `claude.ts` implements it
+for Claude, `other-model.ts` for any service with the OpenAI chat format (vLLM, and so Red Hat AI, among
+others). "Claude" elsewhere in this document means either, unless Anthropic's API is named.
+
+- **The extension doesn't know the difference.** `chat-tools.ts` describes the same tools, and translates
+  messages and calls between the two formats. Permissions and checks are the same for every model.
+- **Elements by reference only.** Models count positions in a picture in different ways, so a click by
+  position could land elsewhere. Scrolling happens in the middle of the page.
+- **Pictures** travel in a user message, because tool answers hold only text in this format. Only the
+  latest one is sent; services limit their number.
+- **What a model can do** is tried out once, with two short requests: does it use a tool, and does it
+  recognise a red square? Without tools there is no connection; without eyes there is no screenshot tool.
+- **`chat-api.ts` uses `fetch`, not a library.** It is one request, and services report errors in different
+  shapes that a library would hide. It leaves out reasoning between `<think>` marks.
+- **No silent switch.** A half-filled setup is an error, never a fallback to Claude, which would send
+  pages to a company the user didn't choose. Tokens go over https only, except to this computer, are never
+  sent on to a redirect, and are removed from the log.
+- **Certificates.** The server also trusts what Windows or macOS trusts (`--use-system-ca`), because
+  company services often use their own certificates.
 
 ## Actions
 
@@ -166,5 +188,5 @@ Folders are created when their phase starts. Locations may change with that phas
 - **Content scripts can't read storage.** Chrome allows it by default; `restrictStorage()` turns it
   off before anything is stored.
 - **Chats live on the device for now.** Phase 10 adds PostgreSQL behind `ConversationStore`.
-- **No secrets in the extension.** The Anthropic key lives only in `apps/server/.env`, which git ignores.
+- **No secrets in the extension.** Keys and tokens live only in `apps/server/.env`, which git ignores.
 - **E2E tests use Playwright's Chromium.** Branded Chrome no longer accepts `--load-extension`.

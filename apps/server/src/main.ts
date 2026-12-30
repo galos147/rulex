@@ -4,6 +4,9 @@ import { SERVER_PORT } from '@rulex/protocol';
 import { buildApp } from './app.ts';
 import { createClaude } from './claude.ts';
 import { extensionIdFor } from './extension-id.ts';
+import { notConnected, type Model } from './model.ts';
+import { createOtherModel } from './other-model.ts';
+import { readSettings } from './settings.ts';
 
 // An empty line in .env must not hide another way of signing in.
 if (!process.env.ANTHROPIC_API_KEY?.trim()) delete process.env.ANTHROPIC_API_KEY;
@@ -15,11 +18,12 @@ const allowedOrigins = new Set(
   folders.map((folder) => `chrome-extension://${extensionIdFor(folder)}`),
 );
 
-const claude = createClaude(new Anthropic(), (error) => {
+const log = (error: unknown) => {
   // Not the whole error: it can hold request details.
   console.error(`[RULEX] ${error instanceof Error ? error.message : String(error)}`);
-});
-const app = buildApp(claude, allowedOrigins);
+};
+const model = chooseModel();
+const app = buildApp(model, allowedOrigins);
 
 try {
   // Only reachable from this computer.
@@ -34,6 +38,21 @@ try {
 }
 
 console.log('[RULEX] Server is running. Keep this window open while you use RULEX.');
-const status = await claude.status();
-if (status.ok) console.log('[RULEX] Connected to Claude.');
-else console.log(`[RULEX] Not connected to Claude: ${status.message}`);
+const status = await model.status();
+if (status.ok) console.log(`[RULEX] Connected to ${model.name}.`);
+else console.log(`[RULEX] Not connected to ${model.name}: ${status.message}`);
+
+function chooseModel(): Model {
+  const settings = readSettings(process.env);
+  if (settings.use === 'claude') return createClaude(new Anthropic(), log);
+  if (settings.use === 'other') return createOtherModel(settings.other, log);
+  const { message } = settings;
+  return {
+    name: 'the other model',
+    status: () => Promise.resolve({ ok: false, message }),
+    // eslint-disable-next-line @typescript-eslint/require-await -- the interface streams
+    reply: async function* () {
+      yield notConnected(message);
+    },
+  };
+}

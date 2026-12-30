@@ -82,11 +82,13 @@ export function setValue({ ref, value }: SetValueRequest, refs: ElementRefs): st
   if (refusal) throw new Error(refusal);
 
   if (isToggle(element)) {
-    if (typeof value !== 'boolean') throw new Error('Use true or false for this field.');
-    if (element.type === 'radio' && !value) throw new Error('Choose another option instead.');
-    if (element.checked !== value) element.click();
-    if (element.checked !== value) throw new Error('The page didn’t accept the change.');
-    return `Now ${value ? 'checked' : 'not checked'}.`;
+    // Some models write these as words.
+    const checked = value === 'true' || (value === 'false' ? false : value);
+    if (typeof checked !== 'boolean') throw new Error('Use true or false for this field.');
+    if (element.type === 'radio' && !checked) throw new Error('Choose another option instead.');
+    if (element.checked !== checked) element.click();
+    if (element.checked !== checked) throw new Error('The page didn’t accept the change.');
+    return `Now ${checked ? 'checked' : 'not checked'}.`;
   }
 
   const text = String(value);

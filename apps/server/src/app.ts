@@ -1,12 +1,12 @@
 import { Readable } from 'node:stream';
 import { isReplyRequest, type ReplyEvent } from '@rulex/protocol';
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { Claude } from './claude.ts';
+import type { Model } from './model.ts';
 
 /** Room for a long chat with several screenshots, and Claude's own limit. */
 const BODY_LIMIT = 32 * 1024 * 1024;
 
-export function buildApp(claude: Claude, allowedOrigins: ReadonlySet<string>): FastifyInstance {
+export function buildApp(model: Model, allowedOrigins: ReadonlySet<string>): FastifyInstance {
   const app = Fastify({ bodyLimit: BODY_LIMIT });
 
   // Every website can send requests to this computer, and each reply costs the user money. Browsers
@@ -18,20 +18,20 @@ export function buildApp(claude: Claude, allowedOrigins: ReadonlySet<string>): F
   });
 
   // POST, because browsers leave the origin out of some GET requests.
-  app.post('/v1/status', () => claude.status());
+  app.post('/v1/status', () => model.status());
 
   app.post('/v1/reply', async (request, reply) => {
     if (!isReplyRequest(request.body)) {
       return reply.code(400).send({ error: 'Expected a list of messages.' });
     }
     const abort = new AbortController();
-    // Also fires when the user stops the reply, so Claude stops writing and charging.
+    // Also fires when the user stops the reply, so the model stops writing and charging.
     reply.raw.on('close', () => {
       abort.abort();
     });
     return reply
       .type('application/x-ndjson')
-      .send(Readable.from(toLines(claude.reply(request.body.messages, abort.signal))));
+      .send(Readable.from(toLines(model.reply(request.body.messages, abort.signal))));
   });
 
   return app;

@@ -16,7 +16,7 @@ Based on Anthropic's help pages, checked on 2026-12-30:
 | Clicks, types, scrolls, fills in forms and opens pages          | Done, in the current tab                 | 6     |
 | Suggestions based on the current website                        | Planned                                  | 8     |
 | Screenshot of a chosen screen region                            | Planned, with image messages             | 8     |
-| Model choice; attaching images                                  | Planned                                  | 8     |
+| Model choice; attaching images                                  | Model: in the server’s settings file     | 8     |
 | Approval modes: manual, automatic, skip                         | Planned                                  | 8     |
 | Prompts to allow once, always on this site, or decline          | Partly: allow for this reply, or decline | 6, 8  |
 | Notifications when approval is needed or a task ends            | Planned                                  | 8     |
