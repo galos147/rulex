@@ -10,7 +10,8 @@ card details. It works through a task step by step: after each step it checks wh
 takes a new screenshot and decides how to go on. You can stop it at any time and let it continue later.
 Chats are saved on the device.
 
-So far this was tested with stand-in models only, not with a real one.
+So far this was tested with stand-in models only, not with a real one. See
+[what is missing](docs/roadmap.md) for all open tasks.
 
 ## Setup
 
