@@ -7,8 +7,9 @@ const shot = { png: 'png', width: 1200, height: 900 };
 const view: PrivateAreas = {
   url: 'https://a.test/',
   title: 'A',
-  viewport: { width: 800, height: 600, scrollX: 0, scrollY: 0, pixelRatio: 1.5 },
+  viewport: { width: 800, height: 600, scrollX: 0, scrollY: 0, pixelRatio: 1.5, pinchZoom: 1 },
   areas: [{ x: 1, y: 2, width: 3, height: 4 }],
+  frames: [],
 };
 
 function setup(overrides: Partial<ScreenshotDeps> = {}) {
@@ -19,6 +20,7 @@ function setup(overrides: Partial<ScreenshotDeps> = {}) {
     encode: vi.fn<ScreenshotDeps['encode']>(() =>
       Promise.resolve({ data: 'webp', mediaType: 'image/webp', width: 800, height: 600 }),
     ),
+    resetPinchZoom: vi.fn(() => Promise.resolve()),
     settle: () => Promise.resolve(),
   };
   return { deps, engine: createScreenshotEngine({ ...deps, ...overrides }) };
@@ -74,6 +76,15 @@ describe('screenshot engine', () => {
 
     deps.capture.mockResolvedValue({ ...shot, height: 816 });
     expect(await engine.capture({ tabId: 1, taskId: null })).toMatchObject({ reason: 'changed' });
+  });
+
+  it('undoes pinch zoom first, so positions and covers are right', async () => {
+    const zoomed = { ...view, viewport: { ...view.viewport, pinchZoom: 2 } };
+    const { deps, engine } = setup();
+    deps.privateAreas.mockResolvedValueOnce(zoomed).mockResolvedValueOnce(zoomed);
+    expect((await engine.capture({ tabId: 1, taskId: null })).ok).toBe(true);
+    expect(deps.resetPinchZoom).toHaveBeenCalledExactlyOnceWith(1);
+    expect(deps.encode).toHaveBeenCalledOnce();
   });
 
   it('gives up on a page that never holds still, rather than risk showing private data', async () => {

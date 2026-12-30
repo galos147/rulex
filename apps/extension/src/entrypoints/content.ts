@@ -8,6 +8,11 @@ import { createRouter } from '@/messaging/router';
 
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
+  // Screenshots need to know about private fields inside embedded frames, including ones without
+  // an address of their own.
+  allFrames: true,
+  matchAboutBlank: true,
+  matchOriginAsFallback: true,
   main(ctx) {
     const stopWatching = watchPasswordFields(document);
     const refs = createElementRefs();

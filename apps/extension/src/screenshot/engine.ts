@@ -25,6 +25,7 @@ export interface ScreenshotDeps {
     png: string,
     options: { viewport: Size; hide: readonly Rect[] },
   ) => Promise<EncodedImage>;
+  resetPinchZoom: (tabId: number) => Promise<void>;
   /** Waits briefly before trying again. */
   settle: () => Promise<void>;
 }
@@ -69,6 +70,10 @@ export function createScreenshotEngine(deps: ScreenshotDeps): ScreenshotEngine {
       const before = await deps.privateAreas(tabId);
       const shot = await deps.capture(tabId);
       const after = await deps.privateAreas(tabId);
+      if (before.viewport.pinchZoom !== 1 || after.viewport.pinchZoom !== 1) {
+        await deps.resetPinchZoom(tabId);
+        continue;
+      }
       if (!fillsViewport(shot, after) || !matches(before, after)) continue;
 
       const image = await deps.encode(shot.png, {

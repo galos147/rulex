@@ -77,9 +77,13 @@ export interface PrivateAreas {
     scrollY: number;
     /** Physical pixels per CSS pixel, including page zoom. */
     pixelRatio: number;
+    /** 1 unless the user zoomed in with a pinch gesture, which moves everything on screen. */
+    pinchZoom: number;
   };
   /** Filled-in private fields on screen, to be covered in the image. */
   areas: Rect[];
+  /** Embedded frames on screen. Their contents have to be checked from inside each frame. */
+  frames: Rect[];
 }
 
 export function isPrivateAreas(value: unknown): value is PrivateAreas {
@@ -91,8 +95,11 @@ export function isPrivateAreas(value: unknown): value is PrivateAreas {
     typeof value.viewport.width === 'number' &&
     typeof value.viewport.height === 'number' &&
     typeof value.viewport.pixelRatio === 'number' &&
-    Array.isArray(value.areas) &&
-    value.areas.every((area) => isRecord(area) && typeof area.x === 'number')
+    typeof value.viewport.pinchZoom === 'number' &&
+    [value.areas, value.frames].every(
+      (rects) =>
+        Array.isArray(rects) && rects.every((rect) => isRecord(rect) && typeof rect.x === 'number'),
+    )
   );
 }
 

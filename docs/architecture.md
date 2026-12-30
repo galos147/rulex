@@ -52,8 +52,9 @@ private field with an unusual name can be missed.
 - **Coordinates are exact.** Claude shrinks large images before looking at them, which would shift the
   positions it returns. `fitForClaude()` applies the same rule first, and `toViewportPoint()` converts
   a position in the image to the page.
-- **Private fields are blacked out**, using the same rules as page reading. Fields inside frames from
-  another site, such as some card forms, can't be located and are not covered yet.
+- **Private fields are blacked out**, using the same rules as page reading. The content script
+  also runs in embedded frames; if any frame holds private data or can't be checked, all visible
+  frames are covered.
 
 Only RULEX's own pages can request a capture. Content scripts are refused.
 

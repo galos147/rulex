@@ -6,7 +6,7 @@ import type { browser } from 'wxt/browser';
 import type { ControlInfo, PageSnapshot } from '@/dom/types';
 import type { CaptureResult, Screenshot } from '@/screenshot/types';
 import { toViewportPoint } from '@/screenshot/image-size';
-import { MARKS_PAGE, SHOP_PAGE, SIMPLE_PAGE } from './pages';
+import { framePage, MARKS_PAGE, SHOP_PAGE, SIMPLE_PAGE } from './pages';
 
 // Available inside extension pages, where the evaluate callbacks run.
 declare const chrome: typeof browser;
@@ -42,6 +42,11 @@ test.beforeEach(async () => {
   server = createServer((request, response) => {
     response.setHeader('content-type', 'text/html; charset=utf-8');
     const path = request.url ?? '';
+    if (path === '/checkout') {
+      // "localhost" is a different site from 127.0.0.1, so its frame runs in another process.
+      response.end(framePage(`${siteUrl.replace('127.0.0.1', 'localhost')}marks`));
+      return;
+    }
     response.end(
       path.startsWith('/shop') ? SHOP_PAGE : path === '/marks' ? MARKS_PAGE : SIMPLE_PAGE,
     );
@@ -382,9 +387,14 @@ for (const scale of [1, 2]) {
     }
     const site = await context.newPage();
     await site.goto(`${siteUrl}marks`);
-    const image = await captureImage(await tabIdOf('marks'));
-
+    const tabId = await tabIdOf('marks');
+    let image = await captureImage(tabId);
     expect(image).toMatchObject({ url: `${siteUrl}marks`, title: 'Marks' });
+    // Pinch zoom would put everything in a different place.
+    const devtools = await context.newCDPSession(site);
+    await devtools.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+    expect(await site.evaluate(() => visualViewport?.scale)).toBe(2);
+    image = await captureImage(tabId);
     expect(image.viewport).toEqual(
       await site.evaluate(() => ({ width: innerWidth, height: innerHeight })),
     );
@@ -438,6 +448,22 @@ test('covers private fields in screenshots', async () => {
     ),
   ).toEqual(['black', 'black', 'black']);
   expect(await colorsAt(scrolled, [{ x: 610, y: 310 }])).toEqual(['red']);
+});
+
+test('covers frames from other sites only when they hold private data', async () => {
+  const site = await context.newPage();
+  await site.goto(`${siteUrl}checkout`);
+  const card = site.frameLocator('iframe').getByLabel('Card number');
+  await card.waitFor();
+  const tabId = await tabIdOf('checkout');
+  // The first mark and the card field, moved by the position of the frame.
+  const points = [
+    { x: 100, y: 100 },
+    { x: 250, y: 275 },
+  ];
+  expect(await colorsAt(await captureImage(tabId), points)).toEqual(['red', 'white']);
+  await card.fill('4242 4242 4242 4242');
+  expect(await colorsAt(await captureImage(tabId), points)).toEqual(['black', 'black']);
 });
 
 test('captures the requested tab, repeatedly, even in the background', async () => {

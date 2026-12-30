@@ -63,12 +63,43 @@ describe('watchPasswordFields', () => {
     expect(isSensitiveField(input)).toBe(true);
     stop();
   });
+
+  it('covers shadow roots, including ones added later', async () => {
+    const addField = (host: Element) => {
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = '<input type="password">';
+      return root.firstElementChild ?? host;
+    };
+    const existing = document.createElement('div');
+    document.body.append(existing);
+    const early = addField(existing);
+    const stop = watchPasswordFields(document);
+    const host = document.createElement('div');
+    const late = addField(host);
+    document.body.append(host);
+    await Promise.resolve();
+    early.setAttribute('type', 'text');
+    late.setAttribute('type', 'text');
+    await Promise.resolve();
+    expect([early, late].map(isSensitiveField)).toEqual([true, true]);
+    stop();
+  });
+
+  it('remembers any field it once saw as a password', () => {
+    const input = field('<input type="password">');
+    isSensitiveField(input);
+    input.setAttribute('type', 'text');
+    expect(isSensitiveField(input)).toBe(true);
+  });
 });
 
 describe('containsCardNumber', () => {
   it('uses the card checksum', () => {
     expect(containsCardNumber('4242 4242 4242 4242')).toBe(true);
     expect(containsCardNumber('Card: 4242-4242-4242-4242, exp 12/30')).toBe(true);
+    expect(containsCardNumber('4242 4242 4242 4242 12/30 123')).toBe(true);
+    expect(containsCardNumber('30 4242 4242 4242 4242')).toBe(true);
+    expect(containsCardNumber('4242\u20134242\u00a04242\n4242')).toBe(true);
     expect(containsCardNumber('4242 4242 4242 4241')).toBe(false);
     expect(containsCardNumber('2026-12-30')).toBe(false);
   });

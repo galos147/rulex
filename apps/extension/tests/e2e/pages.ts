@@ -35,6 +35,12 @@ export const SHOP_PAGE = `<!doctype html>
   <button style="margin-top: 3000px">Far below</button>
 </html>`;
 
+/** Embeds the marks page from another site, the way shops embed card forms. */
+export const framePage = (marksUrl: string) => `<!doctype html>
+<title>Checkout</title>
+<style>body { margin: 0 } iframe { position: absolute; left: 50px; top: 60px; border: 0 }</style>
+<iframe src="${marksUrl}" width="700" height="500"></iframe>`;
+
 /** Marks at known positions, for comparing a screenshot with the page. */
 export const MARKS_PAGE = `<!doctype html>
 <title>Marks</title>

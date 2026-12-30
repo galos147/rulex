@@ -22,7 +22,7 @@ export const chromeTabs: TabGateway = {
   send: (tabId, request) => browser.tabs.sendMessage(tabId, request, { frameId: 0 }),
   inject: async (tabId) => {
     await browser.scripting.executeScript({
-      target: { tabId },
+      target: { tabId, allFrames: true },
       files: ['/content-scripts/content.js'],
     });
   },
