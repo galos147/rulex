@@ -66,11 +66,12 @@ test('installs as Manifest V3 with only the expected permissions', async () => {
   const manifest = await extensionTab.evaluate(() => chrome.runtime.getManifest());
   expect(manifest.manifest_version).toBe(3);
   expect(manifest.name).toBe('RULEX');
-  expect(manifest.permissions).toEqual(['sidePanel']);
+  expect(manifest.permissions).toEqual(['sidePanel', 'storage']);
   expect(manifest.host_permissions).toBeUndefined();
 });
 
 test('starts the service worker and links the toolbar icon to the panel', async () => {
+  await extensionTab.getByRole('button', { name: 'Settings' }).click();
   await expect(extensionTab.getByTestId('background-status')).toHaveAttribute(
     'data-state',
     'connected',
@@ -87,7 +88,7 @@ test('opens the side panel and follows the active tab', async () => {
 
   await openSidePanel();
   await expect.poll(sidePanelCount).toBe(1);
-  await expect.poll(() => panelState('background-status')).toBe('connected');
+  await expect.poll(() => panelState('agent-status')).toBe('offline');
   await expect.poll(() => panelState('page-status')).toBe('connected');
 
   // Same tab, restricted page.
@@ -103,9 +104,52 @@ test('opens the side panel and follows the active tab', async () => {
 
 test('explains when the current page cannot be reached', async () => {
   // Here the active tab is an extension page, which has no content script.
-  const row = extensionTab.getByTestId('page-status');
-  await expect(row).toHaveAttribute('data-state', 'unavailable');
-  await expect(row).toContainText('Not available on this page');
-  await extensionTab.setViewportSize({ width: 360, height: 640 });
-  await extensionTab.screenshot({ path: 'test-results/sidepanel.png' });
+  await expect(extensionTab.getByTestId('page-status')).toHaveText('Page not available');
+  await extensionTab.getByRole('button', { name: 'Settings' }).click();
+  await expect(extensionTab.getByTestId('page-connection')).toContainText('Reload the page');
+});
+
+test('keeps chats and settings after the panel is reopened', async () => {
+  const input = extensionTab.getByRole('textbox', { name: 'Message RULEX' });
+  await expect(input).toBeFocused();
+  await input.fill('Compare these two laptops');
+  await input.press('Enter');
+  await expect(extensionTab.getByText('No AI connected')).toBeVisible();
+  await extensionTab.getByRole('button', { name: 'Settings' }).click();
+  await extensionTab.getByText('Large', { exact: true }).click();
+  await expect(extensionTab.locator('html')).toHaveAttribute('data-text-size', 'large');
+
+  await extensionTab.reload();
+  await expect(extensionTab.locator('html')).toHaveAttribute('data-text-size', 'large');
+  await extensionTab.getByRole('button', { name: 'Chat history' }).click();
+  await extensionTab.getByRole('button', { name: /^Compare these two laptops/ }).click();
+  await expect(extensionTab.getByRole('log')).toContainText('Compare these two laptops');
+  await expect(extensionTab.getByText('No reply yet')).toBeVisible();
+
+  await extensionTab.getByRole('button', { name: 'Chat history' }).click();
+  await extensionTab.getByRole('button', { name: 'Delete “Compare these two laptops”' }).click();
+  await extensionTab.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(extensionTab.getByText('No chats yet')).toBeVisible();
+  await extensionTab.reload();
+  await extensionTab.getByRole('button', { name: 'Chat history' }).click();
+  await expect(extensionTab.getByText('No chats yet')).toBeVisible();
+});
+
+test('saves a shortcut and inserts it by typing a slash', async () => {
+  const input = extensionTab.getByRole('textbox', { name: 'Message RULEX' });
+  await input.fill('/');
+  await extensionTab.getByRole('button', { name: 'Create a shortcut' }).click();
+  await extensionTab.getByRole('textbox', { name: 'Name' }).fill('Compare');
+  await extensionTab.getByRole('textbox', { name: 'Prompt' }).fill('Compare the products here');
+  await extensionTab.getByRole('button', { name: 'Save shortcut' }).click();
+  await expect(extensionTab.getByRole('button', { name: 'Edit /compare' })).toBeVisible();
+  await extensionTab.setViewportSize({ width: 360, height: 600 });
+  await extensionTab.screenshot({ path: 'test-results/shortcuts.png' });
+
+  await extensionTab.reload();
+  await input.pressSequentially('/co');
+  await expect(extensionTab.getByRole('option')).toHaveCount(1);
+  await extensionTab.screenshot({ path: 'test-results/slash-menu.png' });
+  await input.press('Enter');
+  await expect(input).toHaveValue('Compare the products here');
 });

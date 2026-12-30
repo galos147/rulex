@@ -12,7 +12,7 @@ export default defineConfig({
     description: 'A visual browser agent that works in your side panel.',
     minimum_chrome_version: '116',
     // Add a permission only in the phase that first uses it.
-    permissions: ['sidePanel'],
+    permissions: ['sidePanel', 'storage'],
     action: { default_title: 'Open RULEX' },
   },
 });

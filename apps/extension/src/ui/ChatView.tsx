@@ -1,0 +1,113 @@
+import type { ChatController, ChatState } from '@/chat/controller';
+import type { ChatFailure } from '@/chat/service';
+import type { Settings } from '@/settings/controller';
+import type { Shortcut } from '@/shortcuts/controller';
+import { AgentStatus, type AgentState } from './AgentStatus';
+import { TextButton } from './buttons';
+import { Composer } from './Composer';
+import { MessageList } from './MessageList';
+import { Notice } from './Notice';
+import type { ConnectionStatus } from './useConnectionStatus';
+
+interface ChatViewProps {
+  chat: ChatController;
+  state: ChatState;
+  sendKey: Settings['sendKey'];
+  shortcuts: readonly Shortcut[];
+  onCreateShortcut: () => void;
+  page: ConnectionStatus;
+  draft: string;
+  onDraftChange: (draft: string) => void;
+}
+
+export function ChatView(props: ChatViewProps) {
+  const { chat, state, sendKey, shortcuts, onCreateShortcut, page, draft, onDraftChange } = props;
+  const { activeId, load, saveFailed } = state;
+  const conversation = state.conversations.find((c) => c.id === activeId);
+  const reply = activeId === null ? undefined : state.replies[activeId];
+  const busy = reply !== undefined;
+
+  // A chat can end on an unanswered message, for example when the panel closed mid-reply.
+  const unanswered = !busy && conversation?.messages.at(-1)?.role === 'user';
+  const failure: ChatFailure | undefined = unanswered
+    ? (state.failures[conversation.id] ?? {
+        code: 'NO_REPLY',
+        message: 'This message hasn’t been answered.',
+      })
+    : undefined;
+
+  return (
+    <>
+      <AgentStatus agent={agentState(chat.connected, busy, failure)} page={page} />
+      {load === 'failed' ? (
+        <div className="flex-1 p-4">
+          <Notice
+            tone="danger"
+            title="Couldn’t load your chats"
+            action={<TextButton onClick={() => void chat.load()}>Try again</TextButton>}
+          >
+            Chrome didn’t return the saved data.
+          </Notice>
+        </div>
+      ) : load === 'loading' ? (
+        <p className="flex-1 p-4 text-muted">Loading chats…</p>
+      ) : conversation ? (
+        <MessageList
+          key={conversation.id}
+          messages={conversation.messages}
+          reply={reply}
+          failure={failure}
+          onRetry={chat.retry}
+        />
+      ) : (
+        <EmptyChat connected={chat.connected} />
+      )}
+      {saveFailed && (
+        <div className="px-3 pb-3">
+          <Notice tone="danger" title="Your latest changes aren’t saved">
+            They’ll be lost when you close this panel. Deleting old chats may free up space.
+          </Notice>
+        </div>
+      )}
+      <Composer
+        // Remounts per chat, which moves the cursor into the message box.
+        key={`composer-${activeId ?? 'new'}`}
+        draft={draft}
+        onDraftChange={onDraftChange}
+        sendKey={sendKey}
+        shortcuts={shortcuts}
+        onCreateShortcut={onCreateShortcut}
+        disabled={load !== 'ready'}
+        busy={busy}
+        onSend={() => {
+          chat.send(draft);
+          onDraftChange('');
+        }}
+        onStop={chat.stop}
+      />
+    </>
+  );
+}
+
+function EmptyChat({ connected }: { connected: boolean }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col justify-end overflow-y-auto px-4 pb-6">
+      <h2 className="text-2xl font-semibold tracking-tight text-balance">What do you want done?</h2>
+      <p className="mt-2 text-muted">
+        {connected
+          ? 'Describe a task in your own words.'
+          : 'This version has no AI yet. You can write messages and keep them, but RULEX won’t reply.'}
+      </p>
+    </div>
+  );
+}
+
+function agentState(
+  connected: boolean,
+  busy: boolean,
+  failure: ChatFailure | undefined,
+): AgentState {
+  if (busy) return 'working';
+  if (!connected) return 'offline';
+  return failure?.code === 'FAILED' ? 'failed' : 'ready';
+}

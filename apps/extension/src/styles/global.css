@@ -2,9 +2,18 @@
 
 @theme {
   --color-surface: #0d0e14;
+  --color-raised: #161822;
+  --color-user: #262a45;
+  --color-line: #2a2d3c;
   --color-ink: #eceef5;
   --color-muted: #9a9fb2;
-  --color-line: #262936;
+
+  /* Purple leads and marks actions; blue only pairs with it in the signal line. */
+  --color-accent: #a08bff;
+  --color-accent-blue: #5b9dff;
+  --color-action: #6b4de6;
+  --color-action-hover: #7a5ef0;
+
   --color-ok: #4ade80;
   --color-warn: #fbbf24;
   --color-danger: #f87171;
@@ -15,7 +24,56 @@
     color-scheme: dark;
   }
 
+  /* Every size in the interface is in rem, so this scales all of it. */
+  html[data-text-size='large'] {
+    font-size: 112.5%;
+  }
+
   body {
     @apply bg-surface text-sm text-ink;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+}
+
+/* The line under the header: still when idle, moving while RULEX works. */
+@utility signal {
+  height: 1px;
+  background: linear-gradient(90deg, var(--color-accent), var(--color-accent-blue), transparent);
+  opacity: 0.45;
+}
+
+@utility signal-active {
+  height: 2px;
+  opacity: 1;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--color-accent),
+    var(--color-accent-blue),
+    transparent
+  );
+  background-size: 200% 100%;
+  animation: signal-move 1.6s linear infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    background-size: 100% 100%;
+  }
+}
+
+@keyframes signal-move {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: 0 0;
   }
 }

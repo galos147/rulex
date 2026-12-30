@@ -1,0 +1,143 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createChatController } from '@/chat/controller';
+import { createConversationStore } from '@/chat/conversation-store';
+import { unconnectedService, type ChatService } from '@/chat/service';
+import { createSettingsController } from '@/settings/controller';
+import { createShortcutsController } from '@/shortcuts/controller';
+import { App } from '@/ui/App';
+import { manualService, memoryArea } from './helpers';
+
+// jsdom has no layout, so it does not implement scrolling.
+Element.prototype.scrollIntoView = () => undefined;
+
+afterEach(cleanup);
+
+async function renderApp(service: ChatService = unconnectedService) {
+  const { area } = memoryArea();
+  const chat = createChatController({ service, store: createConversationStore(area) });
+  const settings = createSettingsController(area);
+  const shortcuts = createShortcutsController(area);
+  const ok = () => Promise.resolve({ ok: true as const, data: {} });
+  await act(async () => {
+    render(
+      <App
+        chat={chat}
+        settings={settings}
+        shortcuts={shortcuts}
+        platform={{
+          version: '9.9.9',
+          checkBackground: ok,
+          checkPage: ok,
+          onPageChange: () => () => undefined,
+        }}
+      />,
+    );
+    await Promise.all([chat.load(), settings.load(), shortcuts.load()]);
+  });
+}
+
+const input = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message RULEX' });
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+async function send(text: string) {
+  fireEvent.change(input(), { target: { value: text } });
+  await act(async () => {
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await Promise.resolve();
+  });
+}
+
+describe('App', () => {
+  it('sends with Enter, but not with Shift+Enter or while composing text', async () => {
+    await renderApp();
+    fireEvent.change(input(), { target: { value: 'Hello' } });
+    fireEvent.keyDown(input(), { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(input(), { key: 'Enter', isComposing: true });
+    expect(input().value).toBe('Hello');
+    await send('Hello');
+    expect(input().value).toBe('');
+    expect(within(screen.getByRole('log')).getByText('Hello')).toBeTruthy();
+    expect(await screen.findByText('No AI connected')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    click('New chat');
+    expect(document.activeElement).toBe(input());
+  });
+
+  it('shows progress, streams the reply and can stop it', async () => {
+    const { service, call } = manualService();
+    await renderApp(service);
+    await send('Go');
+    expect(screen.getByTestId('agent-status').dataset.state).toBe('working');
+    act(() => {
+      call(0).options.onText('On it');
+    });
+    expect(screen.getByText('On it')).toBeTruthy();
+    click('Stop');
+    expect(screen.getByTestId('agent-status').dataset.state).toBe('ready');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+  });
+
+  it('keeps an unsent draft while visiting settings', async () => {
+    await renderApp();
+    fireEvent.change(input(), { target: { value: 'Draft' } });
+    click('Settings');
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(input().value).toBe('Draft');
+  });
+
+  it('honours the send key setting', async () => {
+    await renderApp();
+    click('Settings');
+    fireEvent.click(screen.getByRole('radio', { name: 'Ctrl + Enter' }));
+    click('Back to chat');
+    await send('Hello');
+    expect(input().value).toBe('Hello');
+    fireEvent.keyDown(input(), { key: 'Enter', ctrlKey: true });
+    expect(input().value).toBe('');
+  });
+
+  it('lists, opens and deletes chats, asking before it deletes', async () => {
+    await renderApp();
+    await send('First chat');
+    click('New chat');
+    expect(screen.queryByText('First chat')).toBeNull();
+    click('Chat history');
+    fireEvent.click(screen.getByRole('button', { name: /^First chat/ }));
+    expect(within(screen.getByRole('log')).getByText('First chat')).toBeTruthy();
+    click('Chat history');
+    click('Delete “First chat”');
+    expect(screen.getByText('Delete this chat?')).toBeTruthy();
+    click('Delete');
+    expect(screen.getByText('No chats yet')).toBeTruthy();
+  });
+
+  it('creates a shortcut and inserts it from the slash menu', async () => {
+    await renderApp();
+    fireEvent.change(input(), { target: { value: '/' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create a shortcut' }));
+    const field = (name: string) => screen.getByRole('textbox', { name });
+    fireEvent.change(field('Name'), { target: { value: 'compare' } });
+    click('Save shortcut');
+    expect(screen.getByRole('alert').textContent).toMatch(/prompt/i);
+    for (const [name, prompt] of [
+      ['compare', 'Compare the products on this page'],
+      ['report', 'Write a report'],
+    ] as const) {
+      fireEvent.change(field('Name'), { target: { value: name } });
+      fireEvent.change(field('Prompt'), { target: { value: prompt } });
+      click('Save shortcut');
+    }
+    click('Back to chat');
+    fireEvent.change(input(), { target: { value: '/' } });
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    fireEvent.keyDown(input(), { key: 'ArrowDown' });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(input().value).toBe('Write a report');
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    fireEvent.change(input(), { target: { value: '/co' } });
+    fireEvent.keyDown(input(), { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(input().value).toBe('/co');
+  });
+});

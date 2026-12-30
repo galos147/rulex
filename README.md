@@ -2,9 +2,9 @@
 
 A Chrome extension that will become an autonomous visual browser agent. It is built in phases.
 
-**Status: Phase 1, project foundation.** The extension installs, opens a side panel, and shows
-whether its service worker and the current page are reachable. There is no chat, AI or browser
-control yet.
+**Status: Phase 2, interface.** The side panel has the chat, history, shortcuts and settings screens. Chats are
+saved on the device. No AI is connected yet, so RULEX does not reply, and it cannot control the
+browser.
 
 ## Setup
 
@@ -37,3 +37,5 @@ already open: Chrome does not add content scripts to existing tabs.
 command running.
 
 See [docs/architecture.md](docs/architecture.md) for how the code is organised.
+[docs/claude-for-chrome-parity.md](docs/claude-for-chrome-parity.md) lists which Claude for Chrome
+features exist here and when the others are planned.

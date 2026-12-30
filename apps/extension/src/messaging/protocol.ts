@@ -1,3 +1,5 @@
+import { isRecord } from '@/guards';
+
 /** Every message RULEX sends inside the extension, and the shape of its reply. */
 export interface MessageContract {
   'background/ping': { service: 'background'; version: string };
@@ -82,8 +84,4 @@ function isMessageError(value: unknown): value is MessageError {
     typeof value.message === 'string' &&
     ERROR_CODES.some((code) => code === value.code)
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
