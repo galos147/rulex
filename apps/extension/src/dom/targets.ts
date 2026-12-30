@@ -16,11 +16,17 @@ const IN_FRAME = 'RULEX can’t type into content embedded from another page. As
 const MOVING_KEYS =
   /^(Tab|Escape|Home|End|PageUp|PageDown|ArrowUp|ArrowDown|ArrowLeft|ArrowRight)$/;
 
+type Finding = Omit<TargetReport, 'document'>;
+
 /** Checks an element right before RULEX uses it, and scrolls it into view. */
 export async function inspectTarget(
   question: TargetQuestion,
   refs: ElementRefs,
 ): Promise<TargetReport> {
+  return { ...(await inspect(question, refs)), document: refs.document };
+}
+
+async function inspect(question: TargetQuestion, refs: ElementRefs): Promise<Finding> {
   switch (question.use) {
     case 'type':
       return report(focusedElement(), null, typingRefusal(focusedElement()), false);
@@ -113,7 +119,7 @@ export function setValue({ ref, value }: SetValueRequest, refs: ElementRefs): st
   return `The field now contains ${JSON.stringify(now.slice(0, 200))}.`;
 }
 
-function inspectKey(key: string): TargetReport {
+function inspectKey(key: string): Finding {
   const element = focusedElement();
   if (MOVING_KEYS.test(key)) return report(element, null, null, false);
   if (element && isEmbedded(element)) return report(element, null, IN_FRAME, false);
@@ -307,7 +313,7 @@ function report(
   point: Point | null,
   refusal: string | null,
   consequential: boolean,
-): TargetReport {
+): Finding {
   const description = element ? describe(element) : 'the page';
   return { host: location.host, point, description, refusal, consequential };
 }

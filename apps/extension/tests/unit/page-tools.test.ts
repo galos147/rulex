@@ -169,7 +169,13 @@ describe('page tools', () => {
         },
       };
     };
-    return { state, send, shots, capture, openPage, outcomes, act, ask, abort };
+    /** Most actions need a look at the page first. */
+    const openSeen = async (continued = false) => {
+      const page = await openPage(continued);
+      await page.run('read_page', {});
+      return page;
+    };
+    return { state, send, shots, capture, openPage, openSeen, outcomes, act, ask, abort };
   }
 
   it('stays on the tab it was opened for', async () => {
@@ -212,8 +218,8 @@ describe('page tools', () => {
   const BUY = { target: { type: 'ref', ref: 'e1' } };
 
   it('asks once per site, and every time before a step with consequences', async () => {
-    const { outcomes, act, ask, openPage } = setup();
-    const page = await openPage();
+    const { outcomes, act, ask, openSeen } = setup();
+    const page = await openSeen();
     await page.act('left_click', BUY);
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ask.mock.calls[0]?.[0].title).toContain('shop.example');
@@ -276,8 +282,8 @@ describe('page tools', () => {
   });
 
   it('remembers that earlier messages may hold something from another site', async () => {
-    const { ask, openPage } = setup();
-    const page = await openPage(true);
+    const { ask, openSeen } = setup();
+    const page = await openSeen(true);
     await page.act('left_click', BUY);
     await page.act('navigate', { url: 'shop.example/secret' });
     expect(ask).toHaveBeenCalledTimes(2);
@@ -300,8 +306,8 @@ describe('page tools', () => {
   });
 
   it('does nothing when the user says no or stops', async () => {
-    const { outcomes, act, ask, abort, openPage } = setup();
-    const page = await openPage();
+    const { outcomes, act, ask, abort, openSeen } = setup();
+    const page = await openSeen();
     ask.mockResolvedValueOnce(false);
     await expect(page.act('left_click', BUY)).rejects.toThrow('said no');
     expect(act).not.toHaveBeenCalled();
@@ -364,8 +370,8 @@ describe('page tools', () => {
   });
 
   it('looks at the page after an action instead of trusting it', async () => {
-    const { state, outcomes, openPage } = setup();
-    const page = await openPage();
+    const { state, outcomes, openSeen } = setup();
+    const page = await openSeen();
     const said = async (tool: string, input: object) => {
       const { output, effect, label } = await page.act(tool, input);
       return { text: String(output[0]?.text), effect, label };
@@ -419,9 +425,32 @@ describe('page tools', () => {
     },
   );
 
-  it('says so when the page can’t be read after an action', async () => {
+  it('does not act before it has looked, or when it can’t check the page', async () => {
     const { act, state, openPage } = setup();
     const page = await openPage();
+    await expect(page.act('left_click', BUY)).rejects.toThrow('haven’t looked');
+    await expect(page.act('key', { text: 'Enter' })).rejects.toThrow('haven’t looked');
+    await page.run('read_page', {});
+    state.loadingFor = 1000;
+    await expect(page.act('left_click', BUY)).rejects.toThrow();
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it('forgets a screenshot when it reads a page that loaded later', async () => {
+    const { state, act, openPage } = setup();
+    const page = await openPage();
+    await page.run('screenshot', {});
+    state.readings = [snapshot(NODES, { document: 'd2' })];
+    await page.run('read_page', {});
+    const target = { type: 'coordinate', x: 1, y: 1 };
+    await expect(page.act('left_click', { target })).rejects.toThrow('Take a screenshot first');
+    await page.act('left_click', BUY);
+    expect(act.mock.calls[0]?.[0].document).toBe('d2');
+  });
+
+  it('says so when the page can’t be read after an action', async () => {
+    const { act, state, openSeen } = setup();
+    const page = await openSeen();
     act.mockImplementationOnce(() => {
       state.open = [];
       return Promise.resolve({

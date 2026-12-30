@@ -55,6 +55,9 @@ test.afterEach(async () => {
   await context.close();
 });
 
+/** The page load that was read last. */
+let seen: string | null = null;
+
 function act(action: BrowserAction, approved: string | null = null): Promise<ActionResult> {
   return panel.evaluate(
     async (payload) => {
@@ -62,20 +65,21 @@ function act(action: BrowserAction, approved: string | null = null): Promise<Act
       const reply: { data: ActionResult } = await chrome.runtime.sendMessage(request);
       return reply.data;
     },
-    { tabId, host: 'shop.example', action, approved },
+    { tabId, host: 'shop.example', document: seen, action, approved },
   );
 }
 
 /** Reads the page and returns the reference of the control with this name. */
 async function ref(name: string): Promise<string> {
-  const nodes = await panel.evaluate(async (id) => {
+  const page = await panel.evaluate(async (id) => {
     const request = { channel: 'rulex', type: 'content/read-page', payload: null };
     const reply: { data: PageSnapshot } = await chrome.tabs.sendMessage(id, request, {
       frameId: 0,
     });
-    return reply.data.nodes;
+    return reply.data;
   }, tabId);
-  const found = nodes.find((node) => node.kind === 'control' && node.name === name);
+  seen = page.document;
+  const found = page.nodes.find((node) => node.kind === 'control' && node.name === name);
   if (found?.kind !== 'control') throw new Error(`No control named ${name}`);
   return found.ref;
 }
@@ -107,7 +111,11 @@ test('clicks, scrolls to and hovers over elements like a user', async () => {
 
 test('never takes an element for one of the page before it', async () => {
   const old = await ref('Next');
+  const box = await site.locator('#next').boundingBox();
+  const point = { x: (box?.x ?? 0) + 5, y: (box?.y ?? 0) + 5 };
   await site.reload();
+  expect(await act({ kind: 'click', target: point, count: 1 })).toEqual(failed('page changed'));
+  expect(await act({ kind: 'key', keys: ['Tab'] })).toEqual(failed('page changed'));
   // Reading gives every element of the new page a reference.
   expect(await ref('Next')).not.toBe(old);
   expect(await act({ kind: 'click', target: { ref: old }, count: 1 })).toEqual(failed('stale'));
@@ -148,6 +156,7 @@ test('refuses what a user could not click, and asks before consequences', async 
 });
 
 test('types and presses keys, but never into private fields', async () => {
+  await ref('Next');
   expect(await act({ kind: 'type', text: 'x' })).toEqual(failed('No text field'));
   await click('Name');
   await act({ kind: 'key', keys: ['ctrl+a'] });

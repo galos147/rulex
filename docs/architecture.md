@@ -128,8 +128,9 @@ asking for a tool.
   changed nothing, or the page couldn't be read, RULEX doesn't accept the model's answer at first but
   sends it back once to look. If it still doesn't look, the answer says that RULEX isn't sure.
 - **A new page needs a new look.** When a click opens another page, the remaining actions of that turn are
-  skipped, because the model planned them for the old page. An action is also refused when the page was
-  replaced since the model last looked, even at the same address.
+  skipped, because the model planned them for the old page. Every action also names
+  the page load the model saw last. The page itself is asked for its own right before each click or key
+  press, and nothing happens when they differ, even at the same address. Without a look there is no action.
 - **Limits for one message:** 50 rounds, 30 minutes of work, 2 minutes for a step, 5 minutes of silence from
   the model. Waiting for the user doesn't count. `guards.ts` warns the model when an action does nothing
   twice, and stops at the fourth time or after five errors in a row.

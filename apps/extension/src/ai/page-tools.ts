@@ -63,6 +63,11 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
     let lastShot: Screenshot | null = null;
     /** The page load the model saw last. It must not act on one it hasn’t seen. */
     let seenDocument: string | null = null;
+    const saw = (page: PageSnapshot) => {
+      // Positions from a picture of the page before this one mean nothing here.
+      if (page.document !== seenDocument) lastShot = null;
+      seenDocument = page.document;
+    };
     const opened = await tabs.getActiveTab().catch(() => null);
 
     /** A website may not lead RULEX into the local network. The user's own local page is fine. */
@@ -88,11 +93,6 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
       return tab;
     };
 
-    const readOnce = async (): Promise<PageSnapshot | null> => {
-      const reading = await readTab(tabs, await currentTab());
-      return reading.ok ? reading.page : null;
-    };
-
     const read = async () => {
       const reading = await patiently(
         async () => readTab(tabs, await currentTab()),
@@ -112,7 +112,7 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
     const shoot = async () => {
       const { id } = await currentTab();
       // Before the picture: if the page is replaced meanwhile, the next action is refused.
-      const page = await readOnce();
+      const page = await read();
       const result = await patiently(
         async () => {
           const reply = await capture(id);
@@ -125,8 +125,8 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
       const shot = result.screenshot;
       const source = { type: 'base64', media_type: shot.mediaType, data: shot.data };
       const output = show([{ type: 'image', source }], shot);
+      saw(page);
       lastShot = shot;
-      seenDocument = page?.document ?? seenDocument;
       return { output, image: { type: 'image', source }, shot };
     };
 
@@ -165,19 +165,24 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
       for (;;) {
         // Stopping also answers an open question, so nothing may happen after it.
         signal.throwIfAborted();
-        const before = action.kind === 'navigate' ? null : await readOnce();
+        const before = action.kind === 'navigate' ? null : await read();
         signal.throwIfAborted();
-        if (before && seenDocument !== null && before.document !== seenDocument) {
-          throw new Error('Another page has loaded since you last looked. Look at it first.');
+        if (before && before.document !== seenDocument) {
+          throw new Error(
+            seenDocument === null
+              ? 'You haven’t looked at the page yet. Use read_page or screenshot first.'
+              : 'Another page has loaded since you last looked. Look at it first.',
+          );
         }
-        const reply = await act({ tabId: id, host, action, approved });
+        const document = before?.document ?? null;
+        const reply = await act({ tabId: id, host, document, action, approved });
         if (!reply.ok) throw new Error(reply.error.message);
         const result = reply.data;
         if (result.status === 'failed') throw new Error(result.message);
         if (result.status === 'done') {
           const { comparison, page } = await check(action, before);
           if (action.kind === 'navigate' || comparison.effect === 'left') lastShot = null;
-          seenDocument = page?.document ?? seenDocument;
+          if (page) saw(page);
           const said = [result.message, result.detail, comparison.text].filter(Boolean).join('\n');
           return {
             output: show(text(said), page ?? result),
@@ -212,12 +217,12 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
             }
             const page = await read();
             const filter = FILTERS[String(options.filter)] ?? 'visible';
-            seenDocument = page.document;
+            saw(page);
             return looked(show(text(formatPage(page, filter)), page), 'Read the page.');
           }
           case 'get_page_text': {
             const page = await read();
-            seenDocument = page.document;
+            saw(page);
             return looked(show(text(formatText(page)), page), 'Read the page.');
           }
           case 'screenshot': {

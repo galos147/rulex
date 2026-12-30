@@ -25,6 +25,8 @@ export type BrowserAction =
   | { kind: 'navigate'; to: string };
 
 export interface ActionRequest {
+  /** The page load the model has seen; the action is only for that one. Null for opening a page. */
+  document: string | null;
   tabId: number;
   /**
    * The site the user allowed. Nothing happens if the tab has moved to another one. Null for pages
@@ -52,6 +54,8 @@ export type ActionResult =
 
 /** What the page says about an element before RULEX uses it. */
 export interface TargetReport {
+  /** The page load this is about, see `PageSnapshot`. */
+  document: string;
   host: string;
   /** Where to click. Null for reports about the focused element. */
   point: Point | null;
@@ -86,6 +90,7 @@ export function isActionRequest(value: unknown): value is ActionRequest {
     isRecord(value) &&
     Number.isInteger(value.tabId) &&
     (value.host === null || typeof value.host === 'string') &&
+    (value.document === null || typeof value.document === 'string') &&
     (value.approved === null || typeof value.approved === 'string') &&
     isAction(value.action)
   );
@@ -149,6 +154,7 @@ export function isTargetQuestion(value: unknown): value is TargetQuestion {
 export function isTargetReport(value: unknown): value is TargetReport {
   return (
     isRecord(value) &&
+    typeof value.document === 'string' &&
     typeof value.host === 'string' &&
     (value.point === null || isPoint(value.point)) &&
     typeof value.description === 'string' &&

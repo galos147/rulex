@@ -67,6 +67,7 @@ Smaller models make more mistakes and are easier for a website to mislead.
 `npm run dev` does not launch a browser. Load the `chrome-mv3-dev` folder once by hand and keep the
 command running.
 
+To continue the work, start with [CLAUDE.md](CLAUDE.md): the goal, the rules and what is next.
 See [docs/architecture.md](docs/architecture.md) for how the code is organised.
 [docs/claude-for-chrome-parity.md](docs/claude-for-chrome-parity.md) lists which Claude for Chrome
 features exist here and when the others are planned.

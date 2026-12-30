@@ -170,6 +170,7 @@ test('acts on the page after the user agrees, and buys nothing without a yes', a
   const name = ref('Name');
   fake.plan(
     use(
+      tool('t2b', 'read_page', {}),
       tool('t3', 'left_click', { target: name }),
       tool('t4', 'key', { text: 'ctrl+a' }),
       tool('t5', 'type', { text: 'שלום Dana' }),
@@ -192,7 +193,7 @@ test('acts on the page after the user agrees, and buys nothing without a yes', a
   ]);
 
   fake.plan(
-    use(tool('t8', 'left_click', { target: buy })),
+    use(tool('t7b', 'read_page', {}), tool('t8', 'left_click', { target: buy })),
     say('Bought.'),
     // The page shows nothing after this click, so RULEX sends the model back to look.
     use(tool('t9', 'read_page', {})),
@@ -234,6 +235,7 @@ test('works with a model from another service, without contacting Claude', async
     const ref = (pattern: RegExp) => pattern.exec(String(reading?.content))?.[1];
     chat.plan(
       use(
+        ['read_page', {}],
         ['form_input', { ref: ref(/"Name" \[(e\d+)\]/), value: 'Dana' }],
         ['form_input', { ref: ref(/"Gift wrap" \[(e\d+)\]/), value: 'true' }],
         ['left_click', { ref: ref(/"Next" \[(e\d+)\]/) }],
@@ -277,7 +279,7 @@ test('works through a task on several pages, sees each result, and goes on after
   // First a step that changes the page late, then a server that fails twice, then a new page.
   const overloaded = { error: { status: 529, type: 'overloaded_error', message: 'busy' } };
   fake.plan(
-    use(tool('b', 'left_click', refs['Add lamp'] ?? {})),
+    use(tool('a2', 'read_page', {}), tool('b', 'left_click', refs['Add lamp'] ?? {})),
     overloaded,
     use(
       tool('c', 'left_click', refs['Go to basket'] ?? {}),
@@ -296,7 +298,7 @@ test('works through a task on several pages, sees each result, and goes on after
     const messages = fake.requests[request]?.body.messages as { content: unknown }[];
     return messages.at(-1)?.content as { content: { type: string; text?: string }[] | string }[];
   };
-  const afterAdding = told(3)[0]?.content as { type: string; text?: string }[];
+  const afterAdding = told(3)[1]?.content as { type: string; text?: string }[];
   expect(afterAdding[0]?.text).toContain('+ text "1 lamp in the basket"');
   expect(afterAdding.map(({ type }) => type)).toEqual(['text', 'image', 'browser_state']);
   const [opened, skipped] = told(5);
@@ -305,7 +307,7 @@ test('works through a task on several pages, sees each result, and goes on after
 
   // The steps are there for the user, and the model hears about them when it goes on.
   const steps = panel.getByRole('listitem').filter({ hasText: 'Clicked' });
-  await panel.getByText('2 steps').click();
+  await panel.getByText('3 steps').click();
   await expect(steps).toHaveCount(2);
   await steps.first().getByText('See the page').click();
   await expect(steps.first().getByRole('img')).toBeVisible();

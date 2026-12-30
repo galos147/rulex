@@ -83,11 +83,12 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
     question: TargetQuestion,
   ): Promise<{ report: TargetReport } | { stop: ActionResult }> => {
     const report = await deps.inspect(request.tabId, question);
+    if (report.document !== request.document || report.host !== request.host) {
+      return { stop: failed('The page changed. Look at it again.') };
+    }
     if (report.refusal) {
       return { stop: failed(`Can’t use ${report.description}. ${report.refusal}`) };
     }
-    if (report.host !== request.host)
-      return { stop: failed('The page changed. Look at it again.') };
     // The agreement covers exactly this target; a page can't swap it for another one.
     if (report.consequential && request.approved !== report.description) {
       return { stop: { status: 'needs_approval', target: report.description } };

@@ -153,6 +153,7 @@ describe('action engine', () => {
       newTabs: 0,
     };
     const report = {
+      document: 'd1',
       host: HOST,
       point: { x: 5, y: 6 },
       description: 'button "Next"',
@@ -179,12 +180,34 @@ describe('action engine', () => {
     };
     const engine = createActionEngine(deps);
     const act = (action: BrowserAction, extra: Partial<ActionRequest> = {}) =>
-      engine.act({ tabId: 1, host: HOST, action, approved: null, ...extra });
+      engine.act({ tabId: 1, host: HOST, document: 'd1', action, approved: null, ...extra });
     const events = () =>
       send.mock.calls.map(([, , params]) => params?.type).filter((type) => type !== undefined);
     return { state, report, send, open, act, events };
   }
   const CLICK: BrowserAction = { kind: 'click', target: { ref: 'e1' }, count: 1 };
+
+  it('does nothing on another page load than the one that was seen', async () => {
+    const { report, act, events } = setup();
+    report.document = 'd2';
+    const actions: BrowserAction[] = [
+      CLICK,
+      { kind: 'click', target: { x: 5, y: 6 }, count: 1 },
+      { kind: 'type', text: 'a' },
+      { kind: 'key', keys: ['Enter'] },
+      { kind: 'set_value', ref: 'e1', value: 'a' },
+    ];
+    for (const action of actions) {
+      expect(await act(action)).toMatchObject({
+        status: 'failed',
+        message: expect.stringContaining('page changed') as string,
+      });
+      expect(await act(action, { approved: report.description })).toMatchObject({
+        status: 'failed',
+      });
+    }
+    expect(events()).toEqual([]);
+  });
 
   it('clicks with real mouse events and waits for the page', async () => {
     const { state, act, events } = setup();
@@ -297,10 +320,11 @@ describe('action engine', () => {
   });
 
   it('accepts only complete requests', () => {
-    const request = { tabId: 1, host: HOST, action: CLICK, approved: null };
+    const request = { tabId: 1, host: HOST, document: 'd1', action: CLICK, approved: null };
     expect(isActionRequest(request)).toBe(true);
     expect(isActionRequest({ ...request, action: { ...CLICK, count: 9 } })).toBe(false);
     expect(isActionRequest({ ...request, action: { kind: 'run_script' } })).toBe(false);
     expect(isActionRequest({ ...request, approved: true })).toBe(false);
+    expect(isActionRequest({ ...request, document: undefined })).toBe(false);
   });
 });
