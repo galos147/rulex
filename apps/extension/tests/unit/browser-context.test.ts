@@ -6,6 +6,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const NO_RECEIVER = new Error('Could not establish connection. Receiving end does not exist.');
 
 const page: PageSnapshot = {
+  document: 'd1',
   url: 'https://a.test/',
   title: 'A',
   language: 'en',

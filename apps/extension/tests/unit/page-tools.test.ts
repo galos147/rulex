@@ -18,6 +18,7 @@ const control = (extra: Partial<ControlInfo>): ControlInfo => ({
   ...extra,
 });
 const snapshot = (nodes: PageNode[], extra: Partial<PageSnapshot> = {}): PageSnapshot => ({
+  document: 'd1',
   url: 'https://shop.example/',
   title: 'Shop',
   language: 'en',
@@ -396,8 +397,27 @@ describe('page tools', () => {
     const filled = await said('form_input', { ...BUY, value: 'secret' });
     expect(filled).toMatchObject({ effect: 'changed', label: 'Filled in field.' });
     expect(filled.text).toContain('It contains "secret"');
-    expect((await said('key', { text: 's e c' })).label).toBe('Pressed keys.');
+    for (const text of ['s e c', 'shift+s Tab', '+']) {
+      expect((await said('key', { text })).label).toBe('Pressed keys.');
+    }
+    expect((await said('key', { text: 'shift+Tab' })).label).toBe('Clicked.');
   });
+
+  it.each(['read_page', 'screenshot'])(
+    'does not act on a page that loaded after the last %s',
+    async (look) => {
+      const { act, state, openPage } = setup();
+      const page = await openPage();
+      await page.act(look, {});
+      state.readings = [snapshot(NODES, { document: 'd2' })];
+      await expect(page.act('left_click', BUY)).rejects.toThrow('Another page has loaded');
+      await expect(page.act('key', { text: 'Enter' })).rejects.toThrow('Another page has loaded');
+      expect(act).not.toHaveBeenCalled();
+      await page.act(look, {});
+      await page.act('left_click', BUY);
+      expect(act).toHaveBeenCalledOnce();
+    },
+  );
 
   it('says so when the page can’t be read after an action', async () => {
     const { act, state, openPage } = setup();

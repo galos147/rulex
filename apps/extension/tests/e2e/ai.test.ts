@@ -301,7 +301,7 @@ test('works through a task on several pages, sees each result, and goes on after
   expect(afterAdding.map(({ type }) => type)).toEqual(['text', 'image', 'browser_state']);
   const [opened, skipped] = told(5);
   expect((opened?.content as { text?: string }[])[0]?.text).toContain('Your basket: 1 lamp');
-  expect(skipped?.content).toContain('another page is open');
+  expect(skipped?.content).toContain('another page may be open');
 
   // The steps are there for the user, and the model hears about them when it goes on.
   const steps = panel.getByRole('listitem').filter({ hasText: 'Clicked' });

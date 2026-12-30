@@ -42,7 +42,7 @@ export interface Task {
 
 /** Claude knows this exact text as "an earlier step failed". */
 const NOT_EXECUTED = 'Not executed: an earlier action in this turn failed.';
-const PAGE_LEFT = 'Not executed: another page is open now. Look at it before you act on it.';
+const PAGE_LEFT = 'Not executed: another page may be open now. Look at it before you act on it.';
 const REMINDER =
   'Before you finish: it is not certain that your last action worked. Look at the page. If it didn’t work, try again or say so. If it did, answer without repeating yourself.';
 const UNCERTAIN = '\n\n[RULEX couldn’t confirm that its last step worked. Check the page.]';
@@ -50,6 +50,9 @@ const UNCERTAIN = '\n\n[RULEX couldn’t confirm that its last step worked. Chec
 const LOOKING = new Set(['read_page', 'get_page_text', 'screenshot', 'wait']);
 /** These rarely change a page, so nothing needs to be confirmed. */
 const HARMLESS = new Set(['hover', 'scroll', 'scroll_to']);
+
+/** What these are given can be private, and error messages may repeat it. */
+const WRITING = new Set(['type', 'key', 'form_input']);
 
 const ACTIVITIES: Record<string, string> = {
   read_page: 'Reading the page',
@@ -247,7 +250,7 @@ async function runTools(task: Task, content: ContentBlock[], guards: Guards): Pr
         error instanceof DeclinedError
           ? 'you said no'
           : // The explanation could repeat what was typed.
-            name === 'type' || name === 'form_input'
+            WRITING.has(name)
             ? 'RULEX couldn’t do this'
             : message;
       answer(`Error: ${message}`, true);
@@ -273,7 +276,8 @@ async function runTools(task: Task, content: ContentBlock[], guards: Guards): Pr
       if (name !== 'wait') outcome.uncertain = false;
     } else {
       acted = true;
-      pageLeft ||= effect === 'left';
+      // Not knowing is as good as a new page: the plan was made for the old one.
+      pageLeft ||= effect === 'left' || effect === 'unknown';
       if (effect === 'changed' || effect === 'left') outcome.uncertain = false;
       else if (!HARMLESS.has(name)) outcome.uncertain = true;
     }

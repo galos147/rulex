@@ -61,6 +61,8 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
     const permissions = createPermissions(ask);
     /** Claude's positions refer to the last image it saw. */
     let lastShot: Screenshot | null = null;
+    /** The page load the model saw last. It must not act on one it hasn’t seen. */
+    let seenDocument: string | null = null;
     const opened = await tabs.getActiveTab().catch(() => null);
 
     /** A website may not lead RULEX into the local network. The user's own local page is fine. */
@@ -109,6 +111,8 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
 
     const shoot = async () => {
       const { id } = await currentTab();
+      // Before the picture: if the page is replaced meanwhile, the next action is refused.
+      const page = await readOnce();
       const result = await patiently(
         async () => {
           const reply = await capture(id);
@@ -122,6 +126,7 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
       const source = { type: 'base64', media_type: shot.mediaType, data: shot.data };
       const output = show([{ type: 'image', source }], shot);
       lastShot = shot;
+      seenDocument = page?.document ?? seenDocument;
       return { output, image: { type: 'image', source }, shot };
     };
 
@@ -162,6 +167,9 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
         signal.throwIfAborted();
         const before = action.kind === 'navigate' ? null : await readOnce();
         signal.throwIfAborted();
+        if (before && seenDocument !== null && before.document !== seenDocument) {
+          throw new Error('Another page has loaded since you last looked. Look at it first.');
+        }
         const reply = await act({ tabId: id, host, action, approved });
         if (!reply.ok) throw new Error(reply.error.message);
         const result = reply.data;
@@ -169,12 +177,16 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
         if (result.status === 'done') {
           const { comparison, page } = await check(action, before);
           if (action.kind === 'navigate' || comparison.effect === 'left') lastShot = null;
+          seenDocument = page?.document ?? seenDocument;
           const said = [result.message, result.detail, comparison.text].filter(Boolean).join('\n');
           return {
             output: show(text(said), page ?? result),
             label: spelled(action) ? 'Pressed keys.' : result.message,
             // The field itself was read again, so this is certain.
-            effect: action.kind === 'set_value' ? 'changed' : comparison.effect,
+            effect:
+              action.kind === 'set_value' && comparison.effect === 'none'
+                ? 'changed'
+                : comparison.effect,
           };
         }
         await permissions.requireStep(action, result.target, host ?? 'this page');
@@ -200,10 +212,12 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
             }
             const page = await read();
             const filter = FILTERS[String(options.filter)] ?? 'visible';
+            seenDocument = page.document;
             return looked(show(text(formatPage(page, filter)), page), 'Read the page.');
           }
           case 'get_page_text': {
             const page = await read();
+            seenDocument = page.document;
             return looked(show(text(formatText(page)), page), 'Read the page.');
           }
           case 'screenshot': {
@@ -236,7 +250,7 @@ const looked = (output: ToolOutput, label: string): ToolResult => ({
 
 /** Single characters could spell out what was typed. */
 const spelled = (action: BrowserAction) =>
-  action.kind === 'key' && action.keys.some((key) => key.length === 1);
+  action.kind === 'key' && action.keys.some((key) => /(^|\+).$/su.test(key));
 
 const isTemporary = (reason: string) => reason === 'loading' || reason === 'changed';
 

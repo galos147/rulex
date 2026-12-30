@@ -105,6 +105,15 @@ test('clicks, scrolls to and hovers over elements like a user', async () => {
   await expect.poll(() => site.evaluate(() => scrollY)).toBe(before + 500);
 });
 
+test('never takes an element for one of the page before it', async () => {
+  const old = await ref('Next');
+  await site.reload();
+  // Reading gives every element of the new page a reference.
+  expect(await ref('Next')).not.toBe(old);
+  expect(await act({ kind: 'click', target: { ref: old }, count: 1 })).toEqual(failed('stale'));
+  expect(await log()).toEqual([]);
+});
+
 test('refuses what a user could not click, and asks before consequences', async () => {
   expect(await click('Later')).toEqual(failed('disabled'));
   expect(await click('Behind')).toEqual(failed('covered by area "Cookies"'));

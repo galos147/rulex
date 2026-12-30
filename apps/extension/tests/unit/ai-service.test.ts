@@ -194,10 +194,10 @@ describe('agent service', () => {
     await expect(reply()).resolves.toBe('Done.');
   });
 
-  it('does not act on a page the model hasn’t seen', async () => {
+  it.each(['left', 'unknown'] as const)('skips further actions after "%s"', async (effect) => {
     const { reply, requests, page } = setup(
       [[done('tool_use', [click('a'), click('b'), call('c')])], [text('Done.'), done('end_turn')]],
-      (name) => (name === 'left_click' ? acted('left') : looked()),
+      (name) => (name === 'left_click' ? acted(effect) : looked()),
     );
     await reply();
     expect(page.run.mock.calls.map(([name]) => name)).toEqual(['left_click', 'read_page']);
@@ -242,15 +242,21 @@ describe('agent service', () => {
     expect(JSON.stringify(requests[2])).toContain('Try another way');
   });
 
-  it('stops after many errors in a row, and never shows what was typed', async () => {
-    const { reply, requests, steps } = setup([[done('tool_use', [call('a', 'type')])]], () =>
-      Promise.reject(new Error('No field for "secret".')),
-    );
-    await expect(reply()).rejects.toThrow('5 steps in a row');
-    expect(requests).toHaveLength(5);
-    expect(steps).toHaveLength(5);
-    expect(steps[0]).toMatchObject({ ok: false, label: 'Typing: RULEX couldn’t do this' });
-  });
+  it.each(['type', 'key', 'form_input'])(
+    'stops after errors, never showing input (%s)',
+    async (name) => {
+      const { reply, requests, steps } = setup([[done('tool_use', [call('a', name)])]], () =>
+        Promise.reject(new Error('No field for "secret".')),
+      );
+      await expect(reply()).rejects.toThrow('5 steps in a row');
+      expect(requests).toHaveLength(5);
+      expect(steps).toHaveLength(5);
+      expect(steps[0]).toMatchObject({
+        ok: false,
+        label: expect.stringMatching(/^[^"]+: RULEX couldn’t do this$/) as string,
+      });
+    },
+  );
 
   it('tells the user which step they refused', async () => {
     const { reply, steps } = setup(

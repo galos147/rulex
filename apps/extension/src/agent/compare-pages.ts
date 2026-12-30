@@ -32,7 +32,8 @@ export function comparePages(
   after: PageSnapshot,
   { onScreenOnly = false } = {},
 ): Comparison {
-  if (!before || addressOf(before) !== addressOf(after)) {
+  const stayed = before?.document === after.document && addressOf(before) === addressOf(after);
+  if (!stayed) {
     const lines = listPage(after, 'visible').join('\n');
     return { effect: 'left', text: `This page is open now:\n${shorten(lines, MAX_NEW_PAGE)}` };
   }
@@ -127,5 +128,7 @@ function refOf(line: string): string | undefined {
 
 function shorten(text: string, limit: number): string {
   if (text.length <= limit) return text;
-  return `${text.slice(0, text.lastIndexOf('\n', limit))}\n[There is more. Read the page to see it.]`;
+  // Whole lines where possible, but one line can be longer than all there is room for.
+  const end = text.lastIndexOf('\n', limit);
+  return `${text.slice(0, end > 0 ? end : limit)}\n[There is more. Read the page to see it.]`;
 }

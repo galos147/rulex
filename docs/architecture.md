@@ -27,7 +27,8 @@ All internal messages go through `src/messaging`:
   page is `restricted`. `readPage()` discards a reading if the page changed meanwhile.
 - `src/dom/read-page.ts` runs in the content script and returns a `PageSnapshot`: text, headings and
   controls in reading order, with roles, names, states and positions.
-- Controls carry a `ref` such as `e12`, which stays the same between readings. Actions use it to
+- Controls carry a `ref` such as `e48213`, which stays the same between readings. Part of it is random for
+  each page load, so a reference from an earlier page never fits an element of the next one. Actions use it to
   find the element again.
 - Large pages are shortened to about 80 kB. What is on screen is kept first.
 
@@ -127,7 +128,8 @@ asking for a tool.
   changed nothing, or the page couldn't be read, RULEX doesn't accept the model's answer at first but
   sends it back once to look. If it still doesn't look, the answer says that RULEX isn't sure.
 - **A new page needs a new look.** When a click opens another page, the remaining actions of that turn are
-  skipped, because the model planned them for the old page.
+  skipped, because the model planned them for the old page. An action is also refused when the page was
+  replaced since the model last looked, even at the same address.
 - **Limits for one message:** 50 rounds, 30 minutes of work, 2 minutes for a step, 5 minutes of silence from
   the model. Waiting for the user doesn't count. `guards.ts` warns the model when an action does nothing
   twice, and stops at the fourth time or after five errors in a row.

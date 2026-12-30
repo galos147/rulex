@@ -17,6 +17,7 @@ const field = (ref: string, value: string): PageNode => ({
   inViewport: true,
 });
 const page = (nodes: PageNode[], url = 'https://a.example/x'): PageSnapshot => ({
+  document: 'd1',
   url,
   title: '',
   language: '',
@@ -53,6 +54,7 @@ describe('comparing pages', () => {
     );
     expect(comparePages(before, page([text('A')], 'https://a.example/y')).effect).toBe('left');
     expect(comparePages(null, before).effect).toBe('left');
+    expect(comparePages(before, { ...before, document: 'd2' }).effect).toBe('left');
   });
 
   it('sees scrolling only when asked to', () => {
@@ -69,6 +71,12 @@ describe('comparing pages', () => {
     expect(said).toContain('There is more');
     const huge = Array.from({ length: 3000 }, (_, i) => text(`Line ${String(i)}`));
     expect(comparePages(page([text('A')]), page(huge)).text).toContain('Much of the page');
+  });
+
+  it('shortens one endless line too', () => {
+    const { text: said } = comparePages(page([]), page([text('x'.repeat(50_000))]));
+    expect(said.length).toBeLessThan(4200);
+    expect(said).toContain('+ text "xxx');
   });
 
   it('gives a script that turns the old lines into the new ones', () => {

@@ -26,6 +26,7 @@ const tabs: TabGateway = {
         request.type === 'content/ping'
           ? { service: 'content', ready: true }
           : {
+              document: 'd1',
               url: 'https://a.test/',
               title: 'Shop',
               language: 'en',

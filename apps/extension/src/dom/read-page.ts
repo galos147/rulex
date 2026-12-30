@@ -26,6 +26,7 @@ export function readPage(refs: ElementRefs): PageSnapshot {
   const { nodes, truncated } = fitBudget(new PageWalker(refs).walk(document.body));
   const { scrollWidth, scrollHeight } = document.documentElement;
   return {
+    document: refs.document,
     url: redactUrl(location.href),
     title: clean(document.title).slice(0, MAX_NAME),
     language: document.documentElement.lang,
@@ -174,7 +175,9 @@ function addValue(info: ControlInfo, element: Element): void {
   }
   info.value = value.slice(0, MAX_TEXT);
   if (element instanceof HTMLSelectElement) {
-    info.options = [...element.options].slice(0, MAX_OPTIONS).map((option) => clean(option.text));
+    info.options = [...element.options]
+      .slice(0, MAX_OPTIONS)
+      .map((option) => clean(option.text).slice(0, MAX_NAME));
   }
 }
 

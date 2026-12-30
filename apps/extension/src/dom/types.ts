@@ -48,6 +48,8 @@ export interface ControlInfo {
 export type PageNode = TextNodeInfo | HeadingInfo | ControlInfo;
 
 export interface PageSnapshot {
+  /** Different for every page that loads, also at the same address. */
+  document: string;
   url: string;
   title: string;
   language: string;
@@ -130,6 +132,7 @@ function isListOf(value: unknown, isItem: (item: unknown) => boolean): boolean {
 export function isPageSnapshot(value: unknown): value is PageSnapshot {
   return (
     isRecord(value) &&
+    typeof value.document === 'string' &&
     typeof value.url === 'string' &&
     typeof value.title === 'string' &&
     typeof value.capturedAt === 'number' &&
