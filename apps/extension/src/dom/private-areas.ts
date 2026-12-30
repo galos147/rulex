@@ -27,7 +27,9 @@ export function findPrivateAreas(): PrivateAreas {
       })
       .filter(isOnScreen)
       .map((field) => roundRect(field.getBoundingClientRect())),
-    frames: findAll(document, FRAMES).filter(isOnScreen).map(describeFrame),
+    frames: findAll(document, FRAMES)
+      .map(describeFrame)
+      .filter(({ width, height }) => width > 0 && height > 0),
   };
 }
 
@@ -44,6 +46,7 @@ function describeFrame(element: Element): EmbeddedFrame {
     rect: roundRect(element.getBoundingClientRect()),
     width: element.clientWidth - padding('left', 'right'),
     height: element.clientHeight - padding('top', 'bottom'),
+    onScreen: isOnScreen(element),
   };
 }
 

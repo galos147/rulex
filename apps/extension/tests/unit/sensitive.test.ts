@@ -99,6 +99,24 @@ describe('watchPasswordFields', () => {
     stop();
   });
 
+  it('follows focus that moves inside a shadow root', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<button></button><div></div>';
+    const stop = watchPasswordFields(document);
+    root.querySelector('button')?.focus();
+    const input = document.createElement('input');
+    input.type = 'password';
+    root.querySelector('div')?.attachShadow({ mode: 'open' }).append(input);
+    // Browsers keep this event inside the shadow root when focus never leaves it.
+    root.querySelector('div')?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    input.type = 'text';
+    await Promise.resolve();
+    expect(isSensitiveField(input)).toBe(true);
+    stop();
+  });
+
   it('remembers any field it once saw as a password', () => {
     const input = field('<input type="password">');
     isSensitiveField(input);

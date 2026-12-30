@@ -66,6 +66,18 @@ export function watchPasswordFields(document: Document): () => void {
     }
   });
   const watched = new WeakSet<ShadowRoot>();
+  const stop = new AbortController();
+  // Nothing announces a shadow root added to an existing element. Typing needs focus first, so
+  // follow the focus down to the real field.
+  const followFocus = ({ target }: Event) => {
+    let focused = target instanceof Element ? target : null;
+    while (focused) {
+      if (isPassword(focused)) passwordFields.add(focused);
+      const shadow: ShadowRoot | null = shadowRootOf(focused);
+      watchOwnShadowRoot(focused);
+      focused = shadow?.activeElement ?? null;
+    }
+  };
   const watch = (root: Document | ShadowRoot) => {
     observer.observe(root, {
       subtree: true,
@@ -73,6 +85,8 @@ export function watchPasswordFields(document: Document): () => void {
       attributeFilter: ['type'],
       attributeOldValue: true,
     });
+    // Focus moving within a shadow root is not announced outside it.
+    root.addEventListener('focusin', followFocus, { capture: true, signal: stop.signal });
     root.querySelectorAll('*').forEach(watchOwnShadowRoot);
   };
   const watchOwnShadowRoot = (element: Element) => {
@@ -86,20 +100,9 @@ export function watchPasswordFields(document: Document): () => void {
     watchOwnShadowRoot(node);
     node.querySelectorAll('*').forEach(watchOwnShadowRoot);
   };
-  // Nothing announces a shadow root added to an existing element. Typing needs focus first, so
-  // follow the focus down to the real field.
-  const followFocus = () => {
-    let focused = document.activeElement;
-    while (focused) {
-      if (isPassword(focused)) passwordFields.add(focused);
-      watchOwnShadowRoot(focused);
-      focused = shadowRootOf(focused)?.activeElement ?? null;
-    }
-  };
-  document.addEventListener('focusin', followFocus, true);
   watch(document);
   return () => {
-    document.removeEventListener('focusin', followFocus, true);
+    stop.abort();
     observer.disconnect();
   };
 }

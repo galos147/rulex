@@ -40,7 +40,7 @@ export function createChromeScreenshots(sessions: DebuggerSessions): ScreenshotE
 /** Private areas of the whole tab, including embedded frames that must be covered. */
 async function findPrivateAreas(tabId: number): Promise<PrivateAreas> {
   const page = await askFrame(tabId, 0);
-  if (page.frames.length === 0) return page;
+  if (!page.frames.some(({ onScreen }) => onScreen)) return page;
   const documents = await askEmbeddedFrames(tabId);
   return { ...page, areas: [...page.areas, ...framesToCover(page, documents)] };
 }

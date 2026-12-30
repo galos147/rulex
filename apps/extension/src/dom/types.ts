@@ -71,6 +71,7 @@ export interface EmbeddedFrame {
   /** Size of the area inside the border, which is the size of the document it shows. */
   width: number;
   height: number;
+  onScreen: boolean;
 }
 
 /** What a screenshot needs to know about the page. */
@@ -89,7 +90,7 @@ export interface PrivateAreas {
   };
   /** Filled-in private fields on screen, to be covered in the image. */
   areas: Rect[];
-  /** Embedded frames on screen. Their contents have to be checked from inside each frame. */
+  /** Embedded frames that have a size, on screen or not. Their contents have to be checked from inside each frame. */
   frames: EmbeddedFrame[];
 }
 
