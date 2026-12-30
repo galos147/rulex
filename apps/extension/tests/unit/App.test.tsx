@@ -4,6 +4,7 @@ import { createChatController } from '@/chat/controller';
 import { createConversationStore } from '@/chat/conversation-store';
 import { unconnectedService, type ChatService } from '@/chat/service';
 import { createBrowserContext, type TabGateway } from '@/context/browser-context';
+import type { CaptureResult } from '@/screenshot/types';
 import { createSettingsController } from '@/settings/controller';
 import { createShortcutsController } from '@/shortcuts/controller';
 import { App } from '@/ui/App';
@@ -44,8 +45,26 @@ const tabs: TabGateway = {
               ],
             },
     }),
+  getTab: () => Promise.resolve(null),
   inject: () => Promise.resolve(),
   onChange: () => () => undefined,
+};
+
+const captured: CaptureResult = {
+  ok: true,
+  screenshot: {
+    id: 's1',
+    tabId: 1,
+    taskId: null,
+    url: 'https://a.test/',
+    title: 'Shop',
+    capturedAt: 1,
+    mediaType: 'image/webp',
+    data: 'AAAA',
+    width: 1456,
+    height: 819,
+    viewport: { width: 1920, height: 1080 },
+  },
 };
 
 async function renderApp(service: ChatService = unconnectedService) {
@@ -54,6 +73,7 @@ async function renderApp(service: ChatService = unconnectedService) {
   const settings = createSettingsController(area);
   const shortcuts = createShortcutsController(area);
   const context = createBrowserContext(tabs);
+  const capture = () => Promise.resolve({ ok: true as const, data: captured });
   const ok = () => Promise.resolve({ ok: true as const, data: {} });
   await act(async () => {
     render(
@@ -62,7 +82,7 @@ async function renderApp(service: ChatService = unconnectedService) {
         settings={settings}
         shortcuts={shortcuts}
         context={context}
-        platform={{ version: '9.9.9', checkBackground: ok }}
+        platform={{ version: '9.9.9', checkBackground: ok, capture }}
       />,
     );
     await Promise.all([chat.load(), settings.load(), shortcuts.load(), context.refresh()]);
@@ -148,6 +168,10 @@ describe('App', () => {
     click('Shop');
     expect(await screen.findByText('Fresh bread')).toBeTruthy();
     expect(screen.getByText(/private, filled in, not read/)).toBeTruthy();
+    click('Take screenshot');
+    const image = await screen.findByRole<HTMLImageElement>('img');
+    expect(image.src).toBe('data:image/webp;base64,AAAA');
+    expect(screen.getByText(/1456 × 819/)).toBeTruthy();
   });
 
   it('creates a shortcut and inserts it from the slash menu', async () => {

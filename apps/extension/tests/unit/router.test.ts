@@ -52,6 +52,24 @@ describe('createRouter', () => {
     }
   });
 
+  it('passes the payload on, and can refuse senders outside the extension’s own pages', async () => {
+    const handler = vi.fn(() => ({ ok: false, reason: 'closed', message: '' }) as const);
+    const origin = 'chrome-extension://rulex-id/';
+    const route = createRouter(SELF, { 'background/capture': handler }, { onlyFrom: origin });
+    const payload = { tabId: 1, taskId: null };
+    const request = createRequest('background/capture', payload);
+    const send = vi.fn();
+    // A content script has the extension's id, but the address of the web page it runs in.
+    for (const url of ['https://evil.test/', undefined]) {
+      expect(route(request, { id: SELF, ...(url && { url }) }, send)).toBe(false);
+    }
+    expect(handler).not.toHaveBeenCalled();
+    expect(route(request, { id: SELF, url: `${origin}sidepanel.html` }, send)).toBe(true);
+    await vi.waitFor(() => {
+      expect(handler).toHaveBeenCalledExactlyOnceWith(payload);
+    });
+  });
+
   it('ignores other extensions and messages that are not RULEX messages', () => {
     const send = vi.fn();
     const handler = vi.fn(() => data);

@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { isSensitiveField, looksLikeCardNumber, redactUrl } from '@/dom/sensitive';
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  containsCardNumber,
+  isSensitiveField,
+  redactUrl,
+  watchPasswordFields,
+} from '@/dom/sensitive';
+
+beforeAll(() => {
+  // jsdom has no layout.
+  Element.prototype.checkVisibility = () => true;
+});
 
 function field(html: string): Element {
   document.body.innerHTML = html;
@@ -22,6 +32,12 @@ describe('isSensitiveField', () => {
     '<input placeholder="Verification code">',
     '<label>API key <input></label>',
     '<input name="newPassword" type="text">',
+    '<input name="userpassword1">',
+    '<input name="token2">',
+    '<b id="l">Your PIN</b><input aria-labelledby="l">',
+    '<label>סיסמה <input></label>',
+    '<label>מספר כרטיס אשראי <input></label>',
+    '<input placeholder="Contraseña">',
   ])('flags %s', (html) => {
     expect(isSensitiveField(field(html))).toBe(true);
   });
@@ -31,17 +47,30 @@ describe('isSensitiveField', () => {
     '<input name="q" placeholder="Search">',
     '<label>Discard changes <input></label>',
     '<input name="postcode">',
+    '<input name="secretary">',
     '<textarea name="message"></textarea>',
   ])('leaves %s alone', (html) => {
     expect(isSensitiveField(field(html))).toBe(false);
   });
 });
 
-describe('looksLikeCardNumber', () => {
+describe('watchPasswordFields', () => {
+  it('remembers a password field after the page reveals it', async () => {
+    const input = field('<input type="password">');
+    const stop = watchPasswordFields(document);
+    input.setAttribute('type', 'text');
+    await Promise.resolve();
+    expect(isSensitiveField(input)).toBe(true);
+    stop();
+  });
+});
+
+describe('containsCardNumber', () => {
   it('uses the card checksum', () => {
-    expect(looksLikeCardNumber('4242 4242 4242 4242')).toBe(true);
-    expect(looksLikeCardNumber('4242 4242 4242 4241')).toBe(false);
-    expect(looksLikeCardNumber('2026-12-30')).toBe(false);
+    expect(containsCardNumber('4242 4242 4242 4242')).toBe(true);
+    expect(containsCardNumber('Card: 4242-4242-4242-4242, exp 12/30')).toBe(true);
+    expect(containsCardNumber('4242 4242 4242 4241')).toBe(false);
+    expect(containsCardNumber('2026-12-30')).toBe(false);
   });
 });
 
@@ -53,6 +82,24 @@ describe('redactUrl', () => {
     expect(redactUrl('https://a.test/cb#access_token=abc&state=1')).toBe('https://a.test/cb');
     expect(redactUrl('https://a.test/?page=2')).toBe('https://a.test/?page=2');
     expect(redactUrl('https://a.test/a%20b?q=a%20b')).toBe('https://a.test/a%20b?q=a%20b');
+  });
+
+  it.each([
+    ['https://a.test/?access%5Ftoken=abc', 'https://a.test/?access%5Ftoken=REDACTED'],
+    ['https://a.test/?SAMLResponse=abc', 'https://a.test/?SAMLResponse=REDACTED'],
+    [
+      'https://a.test/?ticket=ST-1&auth_code=9',
+      'https://a.test/?ticket=REDACTED&auth_code=REDACTED',
+    ],
+    ['https://a.test/?next=https%3A%2F%2Fb.test%2F%3Ftoken%3Dabc', 'https://a.test/?next=REDACTED'],
+    [
+      'https://a.test/?next=https%253A%252F%252Fb.test%252F%253Ftoken%253Dabc',
+      'https://a.test/?next=REDACTED',
+    ],
+    ['https://a.test/?next=%2Fhome%3Ftab%3D2', 'https://a.test/?next=%2Fhome%3Ftab%3D2'],
+    ['https://a.test/?q=100%', 'https://a.test/?q=100%'],
+  ])('handles %s', (input, output) => {
+    expect(redactUrl(input)).toBe(output);
   });
 
   it('drops the contents of non-web addresses', () => {

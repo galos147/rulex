@@ -66,6 +66,36 @@ export interface PageSnapshot {
   truncated: boolean;
 }
 
+/** What a screenshot needs to know about the page. */
+export interface PrivateAreas {
+  url: string;
+  title: string;
+  viewport: {
+    width: number;
+    height: number;
+    scrollX: number;
+    scrollY: number;
+    /** Physical pixels per CSS pixel, including page zoom. */
+    pixelRatio: number;
+  };
+  /** Filled-in private fields on screen, to be covered in the image. */
+  areas: Rect[];
+}
+
+export function isPrivateAreas(value: unknown): value is PrivateAreas {
+  return (
+    isRecord(value) &&
+    typeof value.url === 'string' &&
+    typeof value.title === 'string' &&
+    isRecord(value.viewport) &&
+    typeof value.viewport.width === 'number' &&
+    typeof value.viewport.height === 'number' &&
+    typeof value.viewport.pixelRatio === 'number' &&
+    Array.isArray(value.areas) &&
+    value.areas.every((area) => isRecord(area) && typeof area.x === 'number')
+  );
+}
+
 /** Checks the outer shape; the sender is always RULEX's own content script. */
 export function isPageSnapshot(value: unknown): value is PageSnapshot {
   return (

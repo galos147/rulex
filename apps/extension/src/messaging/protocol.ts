@@ -1,18 +1,29 @@
-import { isPageSnapshot, type PageSnapshot } from '@/dom/types';
+import { isPageSnapshot, isPrivateAreas, type PageSnapshot, type PrivateAreas } from '@/dom/types';
 import { isRecord } from '@/guards';
+import {
+  isCaptureRequest,
+  isCaptureResult,
+  type CaptureRequest,
+  type CaptureResult,
+} from '@/screenshot/types';
 
-/** Every message RULEX sends inside the extension, and the shape of its reply. */
+/** Every message RULEX sends inside the extension: what it carries and what comes back. */
 export interface MessageContract {
-  'background/ping': { service: 'background'; version: string };
-  'content/ping': { service: 'content'; ready: true };
-  'content/read-page': PageSnapshot;
+  'background/ping': { payload: null; reply: { service: 'background'; version: string } };
+  'background/capture': { payload: CaptureRequest; reply: CaptureResult };
+  'content/ping': { payload: null; reply: { service: 'content'; ready: true } };
+  'content/read-page': { payload: null; reply: PageSnapshot };
+  'content/private-areas': { payload: null; reply: PrivateAreas };
 }
 
 export type MessageType = keyof MessageContract;
+export type Payload<T extends MessageType> = MessageContract[T]['payload'];
+export type Reply<T extends MessageType> = MessageContract[T]['reply'];
 
 export interface RulexRequest<T extends MessageType = MessageType> {
   channel: typeof CHANNEL;
   type: T;
+  payload: Payload<T>;
 }
 
 const ERROR_CODES = [
@@ -35,19 +46,35 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: MessageError
 
 const CHANNEL = 'rulex';
 
-/** One guard per message type; the compiler requires an entry for each contract key. */
-const replyGuards: {
-  [T in MessageType]: (data: unknown) => data is MessageContract[T];
+const isNull = (value: unknown): value is null => value === null;
+
+/** The compiler requires guards for every message in the contract. */
+const guards: {
+  [T in MessageType]: {
+    payload: (value: unknown) => value is Payload<T>;
+    reply: (value: unknown) => value is Reply<T>;
+  };
 } = {
-  'background/ping': (data): data is MessageContract['background/ping'] =>
-    isRecord(data) && data.service === 'background' && typeof data.version === 'string',
-  'content/ping': (data): data is MessageContract['content/ping'] =>
-    isRecord(data) && data.service === 'content' && data.ready === true,
-  'content/read-page': isPageSnapshot,
+  'background/ping': {
+    payload: isNull,
+    reply: (value): value is Reply<'background/ping'> =>
+      isRecord(value) && value.service === 'background' && typeof value.version === 'string',
+  },
+  'background/capture': { payload: isCaptureRequest, reply: isCaptureResult },
+  'content/ping': {
+    payload: isNull,
+    reply: (value): value is Reply<'content/ping'> =>
+      isRecord(value) && value.service === 'content' && value.ready === true,
+  },
+  'content/read-page': { payload: isNull, reply: isPageSnapshot },
+  'content/private-areas': { payload: isNull, reply: isPrivateAreas },
 };
 
-export function createRequest<T extends MessageType>(type: T): RulexRequest<T> {
-  return { channel: CHANNEL, type };
+export function createRequest<T extends MessageType>(
+  type: T,
+  ...[payload]: Payload<T> extends null ? [] : [Payload<T>]
+): RulexRequest<T> {
+  return { channel: CHANNEL, type, payload: payload ?? null };
 }
 
 export function failure(code: MessageErrorCode, message: string): Result<never> {
@@ -64,16 +91,14 @@ export function isRulexRequest(value: unknown): value is RulexRequest {
     isRecord(value) &&
     value.channel === CHANNEL &&
     typeof value.type === 'string' &&
-    Object.hasOwn(replyGuards, value.type)
+    Object.hasOwn(guards, value.type) &&
+    guards[value.type as MessageType].payload(value.payload)
   );
 }
 
-export function parseReply<T extends MessageType>(
-  type: T,
-  reply: unknown,
-): Result<MessageContract[T]> {
+export function parseReply<T extends MessageType>(type: T, reply: unknown): Result<Reply<T>> {
   if (isRecord(reply)) {
-    if (reply.ok === true && replyGuards[type](reply.data)) return { ok: true, data: reply.data };
+    if (reply.ok === true && guards[type].reply(reply.data)) return { ok: true, data: reply.data };
     if (reply.ok === false && isMessageError(reply.error)) {
       return { ok: false, error: reply.error };
     }

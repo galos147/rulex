@@ -1,4 +1,4 @@
-import { labelText } from './text';
+import { accessibleName } from './accessibility';
 
 const AUTOCOMPLETE = /^(cc-.+|one-time-code|(current|new)-password)$/;
 
@@ -6,7 +6,6 @@ const AUTOCOMPLETE = /^(cc-.+|one-time-code|(current|new)-password)$/;
 const WORDS = new RegExp(
   '\\b(' +
     [
-      'pass ?(word|wd|code|phrase)s?',
       'pwd',
       'pin( ?code)?',
       'cvv ?2?',
@@ -22,38 +21,65 @@ const WORDS = new RegExp(
       'iban',
       '(api|private|secret|access) ?key',
       '(seed|recovery) phrase',
-      'secret',
-      'token',
+      'secrets? ?\\d*',
+      'tokens? ?\\d*',
     ].join('|') +
     ')\\b',
 );
 
+/** Distinctive enough to match anywhere, even inside another word. */
+const FRAGMENTS =
+  /pass ?(word|wd|code|phrase)|pass?wort|kennwort|contraseña|mot de passe|senha|пароль|密码|密碼|パスワード|비밀번호|كلمة (ال)?(سر|مرور)|סיסמ[הא]|קוד (אימות|סודי|אבטחה)|כרטיס אשראי|מספר (ה)?כרטיס|תעודת זהות|tarjeta de crédito|carte bancaire|kreditkarte/;
+
+const revealed = new WeakSet<Element>();
+
 const SECRET_PARAMETER =
-  /token|secret|passw|pwd|api_?key|^key$|^code$|^sig$|signature|session|^sid$|^auth|credential|^otp$|jwt/i;
+  /token|secret|passw|pwd|api_?key|^key$|^code$|_code$|^sig$|signature|session|^sid$|^auth|credential|^otp$|jwt|saml|^ticket$|verifier/i;
 
 const MAX_URL_LENGTH = 500;
 
 /** True when a field's contents must never leave the page. */
 export function isSensitiveField(element: Element): boolean {
-  if (element.getAttribute('type')?.toLowerCase() === 'password') return true;
+  if (isPassword(element) || revealed.has(element)) return true;
   const hints = (element.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
   if (hints.some((hint) => AUTOCOMPLETE.test(hint))) return true;
   return [
     ...['name', 'id', 'aria-label', 'placeholder', 'title'].map((a) => element.getAttribute(a)),
-    labelText(element),
-  ].some((text) => text && WORDS.test(toWords(text)));
+    accessibleName(element),
+  ].some((text) => {
+    const words = text ? toWords(text) : '';
+    return WORDS.test(words) || FRAGMENTS.test(words);
+  });
 }
 
-/** 13 to 19 digits with a valid Luhn checksum. */
-export function looksLikeCardNumber(value: string): boolean {
-  const digits = value.replace(/[\s-]/g, '');
-  if (!/^\d{13,19}$/.test(digits)) return false;
-  const sum = Array.from(digits)
-    .reverse()
-    .reduce((total, digit, index) => {
-      const number = Number(digit) * (index % 2 === 1 ? 2 : 1);
-      return total + (number > 9 ? number - 9 : number);
-    }, 0);
+/** Remembers password fields that a "show password" button turns into plain text fields. */
+export function watchPasswordFields(root: Node): () => void {
+  const observer = new MutationObserver((changes) => {
+    for (const { target, oldValue } of changes) {
+      if (oldValue?.toLowerCase() === 'password' && target instanceof Element) revealed.add(target);
+    }
+  });
+  observer.observe(root, {
+    subtree: true,
+    attributeFilter: ['type'],
+    attributeOldValue: true,
+  });
+  return () => {
+    observer.disconnect();
+  };
+}
+
+/** True when the text holds 13 to 19 digits with a valid card checksum. */
+export function containsCardNumber(text: string): boolean {
+  return (text.match(/\d(?:[ -]?\d){12,18}(?!\d)/g) ?? []).some(hasCardChecksum);
+}
+
+function hasCardChecksum(number: string): boolean {
+  const digits = Array.from(number.replace(/[ -]/g, ''), Number).reverse();
+  const sum = digits.reduce((total, digit, index) => {
+    const value = digit * (index % 2 === 1 ? 2 : 1);
+    return total + (value > 9 ? value - 9 : value);
+  }, 0);
   return sum % 10 === 0;
 }
 
@@ -73,15 +99,40 @@ export function redactUrl(address: string): string {
   // Edits the raw text, because URLSearchParams would re-encode the other parameters.
   url.search = url.search.replace(
     /([?&])([^=&]*)=([^&]*)/g,
-    (match, start: string, name: string) =>
-      SECRET_PARAMETER.test(name) ? `${start}${name}=REDACTED` : match,
+    (match, start: string, name: string, value: string) =>
+      SECRET_PARAMETER.test(decode(name)) || hasSecretParameter(value)
+        ? `${start}${name}=REDACTED`
+        : match,
   );
-  const fragment = url.hash.slice(1).split(/[?&]/);
-  if (
-    fragment.some((part) => part.includes('=') && SECRET_PARAMETER.test(part.split('=')[0] ?? ''))
-  )
-    url.hash = '';
+  if (hasSecretParameter(url.hash.slice(1))) url.hash = '';
   return url.href.slice(0, MAX_URL_LENGTH);
+}
+
+/** Looks for "name=value" pairs, also inside addresses that were encoded into a parameter. */
+function hasSecretParameter(text: string): boolean {
+  let current = text;
+  for (let depth = 0; depth < 4; depth++) {
+    for (const [, name] of current.matchAll(/([^?&#=;/\s]+)=/g)) {
+      if (name && SECRET_PARAMETER.test(decode(name))) return true;
+    }
+    const next = decode(current);
+    if (next === current) return false;
+    current = next;
+  }
+  // Still encoded after several rounds: treat it as something to hide.
+  return true;
+}
+
+function decode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+function isPassword(element: Element): boolean {
+  return element.getAttribute('type')?.toLowerCase() === 'password';
 }
 
 function toWords(text: string): string {

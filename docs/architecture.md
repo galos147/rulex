@@ -34,11 +34,32 @@ All internal messages go through `src/messaging`:
 **Privacy.** `src/dom/sensitive.ts` decides what is private. Password, card, PIN and one-time-code
 fields, and any value that passes the card number checksum, are reported only as filled or empty.
 Hidden fields and invisible text are left out, secrets in addresses are masked, and cookies are never
-read. Detection relies on field types, autocomplete hints and English names, so a private field with
-neither hint nor English name can be missed.
+read. Detection relies on field types, autocomplete hints and common names in several languages, so a
+private field with an unusual name can be missed.
 
 **Not read yet:** the contents of frames, closed shadow roots, and text drawn on a canvas. Screenshots
 (Phase 4) cover part of this.
+
+## Screenshots
+
+- `src/debugger/sessions.ts` shares one `chrome.debugger` session per tab and ends it after five idle
+  seconds. Chrome shows its debugging bar meanwhile.
+- `src/screenshot/engine.ts` runs in the service worker. It captures a given tab, one capture at a
+  time, records when, where and for which task, and keeps the last 20 images of a task in memory.
+- **Images match the page.** An image is accepted only if its size equals the page's current size and
+  the page didn't change address, resize or (when there is something to hide) move meanwhile.
+  Otherwise it is taken again.
+- **Coordinates are exact.** Claude shrinks large images before looking at them, which would shift the
+  positions it returns. `fitForClaude()` applies the same rule first, and `toViewportPoint()` converts
+  a position in the image to the page.
+- **Private fields are blacked out**, using the same rules as page reading. Fields inside frames from
+  another site, such as some card forms, can't be located and are not covered yet.
+
+Only RULEX's own pages can request a capture. Content scripts are refused.
+
+**Why the debugger instead of `captureVisibleTab`:** that call captures whichever tab is in front, so
+switching tabs at the wrong moment would capture an unrelated page, and it allows two captures a
+second. The debugger targets one tab, also in the background, and Phase 6 needs it for input.
 
 ## Interface
 
@@ -76,11 +97,11 @@ Folders are created when their phase starts. Locations may change with that phas
 
 - **npm workspaces.** The backend will join as `apps/server` without moving the extension.
 - **TypeScript 6.0.** `typescript-eslint` 8.79 does not support TypeScript 7.
-- **Least privilege.** The manifest requests `sidePanel`, `storage` and `scripting`. Each phase adds
+- **Least privilege.** The manifest requests `sidePanel`, `storage`, `scripting` and `debugger`. Each phase adds
   what it needs. The
   content script already matches all http(s) sites, because the agent must work anywhere; Chrome
   therefore warns that RULEX can read and change data on all websites.
-- **Chrome 116 or newer**, for `sidePanel.open()`.
+- **Chrome 118 or newer**, so an open debugger session keeps the service worker running.
 - **Content scripts can't read storage.** Chrome allows it by default; `restrictStorage()` turns it
   off before anything is stored.
 - **Chats live on the device for now.** Phase 10 adds PostgreSQL behind `ConversationStore`.

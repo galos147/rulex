@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { ChatController } from '@/chat/controller';
 import type { BrowserContext, ContextState } from '@/context/browser-context';
 import type { Result } from '@/messaging/protocol';
+import type { CaptureResult } from '@/screenshot/types';
 import type { SettingsController } from '@/settings/controller';
 import type { ShortcutsController } from '@/shortcuts/controller';
 import { ChatView } from './ChatView';
@@ -16,6 +17,7 @@ import { useConnectionStatus, type ConnectionStatus } from './useConnectionStatu
 export interface Platform {
   version: string;
   checkBackground: () => Promise<Result<unknown>>;
+  capture: (tabId: number) => Promise<Result<CaptureResult>>;
 }
 
 interface AppProps {
@@ -132,7 +134,7 @@ export function App({ chat, settings, shortcuts, context, platform }: AppProps) 
       {view === 'page' && (
         <>
           <PageHeader title="Current page" onBack={showChat} />
-          <PageView context={context} state={page} />
+          <PageView context={context} state={page} capture={platform.capture} />
         </>
       )}
     </main>

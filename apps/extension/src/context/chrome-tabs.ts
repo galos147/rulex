@@ -1,19 +1,24 @@
 import { browser, type Browser } from 'wxt/browser';
-import type { TabGateway } from './browser-context';
+import type { BrowserTab, TabGateway } from './browser-context';
 
-/** Follows the active tab of the window this code runs in. */
+function toBrowserTab(tab: Browser.tabs.Tab | undefined): BrowserTab | null {
+  if (tab?.id === undefined) return null;
+  return {
+    id: tab.id,
+    windowId: tab.windowId,
+    url: tab.url ?? null,
+    title: tab.title ?? null,
+    loading: tab.status === 'loading',
+  };
+}
+
+/** Its idea of the active tab is the one in the window this code runs in. */
 export const chromeTabs: TabGateway = {
   getActiveTab: async () => {
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (tab?.id === undefined) return null;
-    return {
-      id: tab.id,
-      windowId: tab.windowId,
-      url: tab.url ?? null,
-      title: tab.title ?? null,
-      loading: tab.status === 'loading',
-    };
+    return toBrowserTab(tab);
   },
+  getTab: (tabId) => browser.tabs.get(tabId).then(toBrowserTab, () => null),
   send: (tabId, request) => browser.tabs.sendMessage(tabId, request, { frameId: 0 }),
   inject: async (tabId) => {
     await browser.scripting.executeScript({

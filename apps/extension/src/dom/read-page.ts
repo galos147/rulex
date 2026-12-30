@@ -1,8 +1,18 @@
 import { accessibleName, controlRole } from './accessibility';
 import type { ElementRefs } from './element-refs';
-import { isSensitiveField, looksLikeCardNumber, redactUrl } from './sensitive';
-import { clean, isEditable, NON_CONTENT, renderedChildren, textOf } from './text';
-import type { ControlInfo, PageNode, PageSnapshot, Rect } from './types';
+import { fieldValue, isPrivate } from './fields';
+import { isInViewport, roundRect } from './geometry';
+import { redactUrl } from './sensitive';
+import {
+  clean,
+  isEditable,
+  isRendered,
+  isToggle,
+  NON_CONTENT,
+  renderedChildren,
+  textOf,
+} from './text';
+import type { ControlInfo, PageNode, PageSnapshot } from './types';
 
 const MAX_NODES = 800;
 /** Size of the whole snapshot as JSON. */
@@ -56,11 +66,7 @@ class PageWalker {
   private visit(element: Element, around: Surroundings): void {
     if (NON_CONTENT.has(element.tagName) && element.tagName !== 'IFRAME') return;
     const style = getComputedStyle(element);
-    // Elements with display: contents have no box of their own but do show their children.
-    if (style.display !== 'contents' && !element.checkVisibility()) return;
-    // Text nobody can see is a way to smuggle instructions to an AI, so leave it out.
-    // Styled checkboxes are the exception: the real input is often transparent.
-    if (style.opacity === '0' && !isToggle(element)) return;
+    if (!isRendered(element, style)) return;
 
     const visible = style.visibility === 'visible';
     const inline = style.display.startsWith('inline') || style.display === 'contents';
@@ -144,7 +150,7 @@ class PageWalker {
     const selected = ariaBoolean(element, 'aria-selected');
     if (selected !== undefined) info.selected = selected;
 
-    if (element instanceof HTMLInputElement && isToggle(element)) {
+    if (isToggle(element)) {
       info.checked = element.indeterminate ? 'mixed' : element.checked;
     } else {
       const checked = element.getAttribute('aria-checked') ?? element.getAttribute('aria-pressed');
@@ -161,7 +167,7 @@ class PageWalker {
 function addValue(info: ControlInfo, element: Element): void {
   const value = fieldValue(element);
   if (value === undefined) return;
-  if (isSensitiveField(element) || looksLikeCardNumber(value)) {
+  if (isPrivate(element, value)) {
     info.sensitive = true;
     info.filled = value !== '';
     return;
@@ -172,30 +178,11 @@ function addValue(info: ControlInfo, element: Element): void {
   }
 }
 
-function fieldValue(element: Element): string | undefined {
-  if (element instanceof HTMLSelectElement) {
-    return [...element.selectedOptions].map((option) => clean(option.text)).join(', ');
-  }
-  if (element instanceof HTMLTextAreaElement) return element.value;
-  if (element instanceof HTMLInputElement) {
-    if (['button', 'submit', 'reset', 'image'].includes(element.type)) return undefined;
-    // Only the file name; Chrome hides the real folder.
-    return element.type === 'file' ? element.value.replace(/^.*\\/, '') : element.value;
-  }
-  return isEditable(element) ? clean(element.textContent) : undefined;
-}
-
 function headingLevel(element: Element): number | null {
   const native = /^H([1-6])$/.exec(element.tagName)?.[1];
   if (native) return Number(native);
   if (element.getAttribute('role') !== 'heading') return null;
   return Number(element.getAttribute('aria-level')) || 2;
-}
-
-function isToggle(element: Element): boolean {
-  return (
-    element instanceof HTMLInputElement && (element.type === 'checkbox' || element.type === 'radio')
-  );
 }
 
 function isDisabled(element: Element): boolean {
@@ -216,10 +203,6 @@ function ariaBoolean(element: Element, attribute: string): boolean | undefined {
   return value === 'true' ? true : value === 'false' ? false : undefined;
 }
 
-function isInViewport({ left, top, right, bottom }: DOMRect): boolean {
-  return right > 0 && bottom > 0 && left < innerWidth && top < innerHeight;
-}
-
 /** Looks at the centre of the part that is on screen, where a click would land. */
 function isCovered(element: Element, box: DOMRect): boolean {
   if (box.width === 0 || box.height === 0) return false;
@@ -230,15 +213,6 @@ function isCovered(element: Element, box: DOMRect): boolean {
   // A click on a field's label reaches the field too.
   const label = top.closest('label');
   return label?.control !== element;
-}
-
-function roundRect({ x, y, width, height }: DOMRect): Rect {
-  return {
-    x: Math.round(x),
-    y: Math.round(y),
-    width: Math.round(width),
-    height: Math.round(height),
-  };
 }
 
 /** Keeps everything on screen first, then as much of the rest as fits, in reading order. */

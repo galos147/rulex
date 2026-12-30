@@ -5,6 +5,8 @@ describe('isRulexRequest', () => {
   it('accepts requests built by createRequest', () => {
     expect(isRulexRequest(createRequest('background/ping'))).toBe(true);
     expect(isRulexRequest(createRequest('content/ping'))).toBe(true);
+    const capture = createRequest('background/capture', { tabId: 1, taskId: null });
+    expect(isRulexRequest(capture)).toBe(true);
   });
 
   it.each([
@@ -16,6 +18,8 @@ describe('isRulexRequest', () => {
     { channel: 'rulex', type: 'background/unknown' },
     { channel: 'rulex', type: 'toString' },
     { channel: 'rulex' },
+    { channel: 'rulex', type: 'background/capture' },
+    { channel: 'rulex', type: 'background/capture', payload: { tabId: '1', taskId: null } },
   ])('rejects %j', (value) => {
     expect(isRulexRequest(value)).toBe(false);
   });

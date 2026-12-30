@@ -33,26 +33,44 @@ export function isEditable(element: Element): boolean {
   return value !== null && value.toLowerCase() !== 'false';
 }
 
+/** False when neither the element nor anything inside it can be seen. */
+export function isRendered(element: Element, style: CSSStyleDeclaration): boolean {
+  // Elements with display: contents have no box of their own but do show their children.
+  if (style.display !== 'contents' && !element.checkVisibility()) return false;
+  if (style.display === 'none') return false;
+  // Text nobody can see is a way to smuggle instructions to an AI, so leave it out.
+  // Styled checkboxes are the exception: the real input is often transparent.
+  return style.opacity !== '0' || isToggle(element);
+}
+
+export function isToggle(element: Element): element is HTMLInputElement {
+  return (
+    element instanceof HTMLInputElement && (element.type === 'checkbox' || element.type === 'radio')
+  );
+}
+
 /** Rendered text including image descriptions. Never includes what a user typed into a field. */
 export function textOf(element: Element): string {
   return clean(collect(element, true));
 }
 
 function collect(element: Element, isRoot: boolean): string {
+  const style = getComputedStyle(element);
   if (!isRoot) {
     if (NON_CONTENT.has(element.tagName) || FIELDS.has(element.tagName) || isEditable(element)) {
       return '';
     }
-    if (getComputedStyle(element).display === 'none') return '';
+    if (!isRendered(element, style)) return '';
     const label = element.getAttribute('aria-label') ?? element.getAttribute('alt');
-    if (label) return ` ${label} `;
+    if (label && style.visibility === 'visible') return ` ${label} `;
   }
   let text = '';
   for (const child of renderedChildren(element)) {
-    if (child.nodeType === Node.TEXT_NODE) text += child.nodeValue ?? '';
-    else if (child instanceof Element) text += collect(child, false);
+    if (child.nodeType === Node.TEXT_NODE) {
+      if (style.visibility === 'visible') text += child.nodeValue ?? '';
+    } else if (child instanceof Element) text += collect(child, false);
   }
-  return isRoot || getComputedStyle(element).display.startsWith('inline') ? text : ` ${text} `;
+  return isRoot || style.display.startsWith('inline') ? text : ` ${text} `;
 }
 
 /** Text of the `<label>` elements attached to a field. */

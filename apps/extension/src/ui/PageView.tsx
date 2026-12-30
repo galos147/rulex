@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import type { BrowserContext, ContextState, PageReading } from '@/context/browser-context';
 import type { ControlInfo, PageNode } from '@/dom/types';
 import { TextButton } from './buttons';
+import type { Platform } from './App';
 import { Notice } from './Notice';
+import { ScreenshotPreview } from './ScreenshotPreview';
 
 const PROBLEM_TITLES: Record<Extract<PageReading, { ok: false }>['reason'], string> = {
   restricted: 'RULEX can’t read this page',
@@ -11,8 +13,14 @@ const PROBLEM_TITLES: Record<Extract<PageReading, { ok: false }>['reason'], stri
   failed: 'Couldn’t read the page',
 };
 
+interface PageViewProps {
+  context: BrowserContext;
+  state: ContextState;
+  capture: Platform['capture'];
+}
+
 /** Shows exactly what RULEX reads from the active tab. */
-export function PageView({ context, state }: { context: BrowserContext; state: ContextState }) {
+export function PageView({ context, state, capture }: PageViewProps) {
   const [reading, setReading] = useState<PageReading | null>(null);
   const [attempt, setAttempt] = useState(0);
   // Read again whenever the tab, its address or its availability changes.
@@ -55,7 +63,7 @@ export function PageView({ context, state }: { context: BrowserContext; state: C
     );
   }
 
-  const { page } = reading;
+  const { page, tab } = reading;
   const controls = page.nodes.filter((node) => node.kind === 'control').length;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -70,6 +78,7 @@ export function PageView({ context, state }: { context: BrowserContext; state: C
         </p>
         {readAgain}
       </div>
+      <ScreenshotPreview key={pageKey} tabId={tab.id} capture={capture} />
       <ol data-testid="page-nodes" className="mt-4 space-y-2 border-t border-line pt-4">
         {page.nodes.map((node, index) => (
           <li key={index} dir="auto" className={node.inViewport ? '' : 'text-muted'}>

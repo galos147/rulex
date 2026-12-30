@@ -1,10 +1,9 @@
 import { errorMessage } from './errors';
 import {
-  createRequest,
   failure,
   parseReply,
-  type MessageContract,
   type MessageType,
+  type Reply,
   type Result,
   type RulexRequest,
 } from './protocol';
@@ -15,10 +14,11 @@ const DEFAULT_TIMEOUT_MS = 3000;
 
 /** Sends a request and always resolves to a Result; it never rejects. */
 export async function sendRequest<T extends MessageType>(
-  type: T,
+  request: RulexRequest<T>,
   transport: Transport,
   timeoutMs = DEFAULT_TIMEOUT_MS,
-): Promise<Result<MessageContract[T]>> {
+): Promise<Result<Reply<T>>> {
+  const { type } = request;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<Result<never>>((resolve) => {
     timer = setTimeout(() => {
@@ -27,7 +27,7 @@ export async function sendRequest<T extends MessageType>(
   });
 
   try {
-    const reply = transport(createRequest(type)).then((value) => parseReply(type, value));
+    const reply = transport(request).then((value) => parseReply(type, value));
     return await Promise.race([reply, timeout]);
   } catch (error) {
     const message = errorMessage(error);

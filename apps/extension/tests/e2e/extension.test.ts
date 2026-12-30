@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { browser } from 'wxt/browser';
 import type { ControlInfo, PageSnapshot } from '@/dom/types';
-import { SHOP_PAGE, SIMPLE_PAGE } from './pages';
+import type { CaptureResult, Screenshot } from '@/screenshot/types';
+import { toViewportPoint } from '@/screenshot/image-size';
+import { MARKS_PAGE, SHOP_PAGE, SIMPLE_PAGE } from './pages';
 
 // Available inside extension pages, where the evaluate callbacks run.
 declare const chrome: typeof browser;
@@ -18,22 +20,36 @@ let extensionId: string;
 /** RULEX's page opened as a normal tab: gives tests access to the extension APIs. */
 let extensionTab: Page;
 
-test.beforeEach(async () => {
-  server = createServer((request, response) => {
-    response.setHeader('content-type', 'text/html; charset=utf-8');
-    response.end(request.url?.startsWith('/shop') ? SHOP_PAGE : SIMPLE_PAGE);
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  siteUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/`;
-
+async function launch(...args: string[]) {
   context = await chromium.launchPersistentContext('', {
     channel: 'chromium',
-    args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
+    // The real window size; a simulated one hides how Chrome's debugging bar resizes the page.
+    viewport: null,
+    args: [
+      `--disable-extensions-except=${EXTENSION_PATH}`,
+      `--load-extension=${EXTENSION_PATH}`,
+      '--window-size=1300,900',
+      ...args,
+    ],
   });
   const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
   extensionId = new URL(worker.url()).host;
   extensionTab = await context.newPage();
   await extensionTab.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+}
+
+test.beforeEach(async () => {
+  server = createServer((request, response) => {
+    response.setHeader('content-type', 'text/html; charset=utf-8');
+    const path = request.url ?? '';
+    response.end(
+      path.startsWith('/shop') ? SHOP_PAGE : path === '/marks' ? MARKS_PAGE : SIMPLE_PAGE,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  siteUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/`;
+
+  await launch();
 });
 
 test.afterEach(async () => {
@@ -68,7 +84,7 @@ test('installs as Manifest V3 with only the expected permissions', async () => {
   const manifest = await extensionTab.evaluate(() => chrome.runtime.getManifest());
   expect(manifest.manifest_version).toBe(3);
   expect(manifest.name).toBe('RULEX');
-  expect(manifest.permissions).toEqual(['sidePanel', 'storage', 'scripting']);
+  expect(manifest.permissions).toEqual(['sidePanel', 'storage', 'scripting', 'debugger']);
   expect(manifest.host_permissions).toEqual(['http://*/*', 'https://*/*']);
 });
 
@@ -163,7 +179,7 @@ async function readSite(site: Page): Promise<PageSnapshot> {
   await site.bringToFront();
   const reply = await extensionTab.evaluate(async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const request = { channel: 'rulex', type: 'content/read-page' };
+    const request = { channel: 'rulex', type: 'content/read-page', payload: null };
     return (await chrome.tabs.sendMessage(tab?.id ?? -1, request)) as unknown;
   });
   expect(reply).toMatchObject({ ok: true });
@@ -298,4 +314,190 @@ test('keeps saved chats out of reach of content scripts', async () => {
     return injected?.result;
   });
   expect(outcome).toBe('blocked');
+});
+
+/** The id of the tab showing the given path of the test site. */
+async function tabIdOf(path: string): Promise<number> {
+  const id = await extensionTab.evaluate(
+    async (url) => (await chrome.tabs.query({})).find((tab) => tab.url === url)?.id,
+    siteUrl + path,
+  );
+  if (id === undefined) throw new Error(`No tab shows ${path}`);
+  return id;
+}
+
+function capture(tabId: number): Promise<CaptureResult> {
+  return extensionTab.evaluate(async (id) => {
+    const payload = { tabId: id, taskId: null };
+    const request = { channel: 'rulex', type: 'background/capture', payload };
+    const reply: { data: CaptureResult } = await chrome.runtime.sendMessage(request);
+    return reply.data;
+  }, tabId);
+}
+
+async function captureImage(tabId: number): Promise<Screenshot> {
+  const result = await capture(tabId);
+  if (!result.ok) throw new Error(`${result.reason}: ${result.message}`);
+  return result.screenshot;
+}
+
+type Color = 'red' | 'black' | 'white' | 'other';
+
+/** Finds the colour in the image at each position given in CSS pixels of the page. */
+function colorsAt(image: Screenshot, points: { x: number; y: number }[]): Promise<Color[]> {
+  const pixels = points.map(({ x, y }) => ({
+    x: Math.floor((x / image.viewport.width) * image.width),
+    y: Math.floor((y / image.viewport.height) * image.height),
+  }));
+  return extensionTab.evaluate(
+    async ({ data, positions }) => {
+      const element = new Image();
+      element.src = `data:image/webp;base64,${data}`;
+      await element.decode();
+      const canvas = new OffscreenCanvas(element.width, element.height);
+      const drawing = canvas.getContext('2d');
+      if (!drawing) throw new Error('No canvas');
+      drawing.drawImage(element, 0, 0);
+      return positions.map(({ x, y }) => {
+        const [r = 0, g = 0, b = 0] = drawing.getImageData(x, y, 1, 1).data;
+        if (r > 200 && g < 60 && b < 60) return 'red';
+        if (r < 40 && g < 40 && b < 40) return 'black';
+        return r > 230 && g > 230 && b > 230 ? 'white' : 'other';
+      });
+    },
+    { data: image.data, positions: pixels },
+  );
+}
+
+const CENTRES = [
+  { x: 50, y: 40 },
+  { x: 610, y: 410 },
+];
+
+for (const scale of [1, 2]) {
+  test(`screenshots line up with the page on a ${String(scale)}x display`, async () => {
+    if (scale !== 1) {
+      await context.close();
+      await launch(`--force-device-scale-factor=${String(scale)}`);
+    }
+    const site = await context.newPage();
+    await site.goto(`${siteUrl}marks`);
+    const image = await captureImage(await tabIdOf('marks'));
+
+    expect(image).toMatchObject({ url: `${siteUrl}marks`, title: 'Marks' });
+    expect(image.viewport).toEqual(
+      await site.evaluate(() => ({ width: innerWidth, height: innerHeight })),
+    );
+    expect(image.width / image.height).toBeCloseTo(image.viewport.width / image.viewport.height, 2);
+    // Just inside the marks' edges is red, just outside is white.
+    const inside = CENTRES.flatMap(({ x, y }) => [
+      { x: x - 7, y: y - 7 },
+      { x: x + 7, y: y + 7 },
+    ]);
+    const outside = CENTRES.flatMap(({ x, y }) => [
+      { x: x - 14, y },
+      { x: x + 14, y },
+    ]);
+    expect(await colorsAt(image, inside)).toEqual(inside.map(() => 'red'));
+    expect(await colorsAt(image, outside)).toEqual(outside.map(() => 'white'));
+
+    // Going from the image back to the page hits the same element, as a click will.
+    const [mark] = CENTRES.slice(1);
+    const inImage = {
+      x: ((mark?.x ?? 0) / image.viewport.width) * image.width,
+      y: ((mark?.y ?? 0) / image.viewport.height) * image.height,
+    };
+    const point = toViewportPoint(image, inImage) ?? { x: 0, y: 0 };
+    const tag = await site.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, point);
+    expect(tag).toBe('DIV');
+  });
+}
+
+test('covers private fields in screenshots', async () => {
+  const site = await context.newPage();
+  await site.goto(`${siteUrl}marks`);
+  const tabId = await tabIdOf('marks');
+  const field = [
+    { x: 105, y: 215 },
+    { x: 200, y: 215 },
+    { x: 295, y: 215 },
+  ];
+  expect(await colorsAt(await captureImage(tabId), field.slice(1))).toEqual(['white', 'white']);
+  await site.getByLabel('Card number').fill('4242 4242 4242 4242');
+  expect(await colorsAt(await captureImage(tabId), field)).toEqual(['black', 'black', 'black']);
+
+  // Still covered after scrolling, and nothing else is hidden.
+  await site.evaluate(() => {
+    scrollTo(0, 100);
+  });
+  const scrolled = await captureImage(tabId);
+  expect(
+    await colorsAt(
+      scrolled,
+      field.map(({ x, y }) => ({ x, y: y - 100 })),
+    ),
+  ).toEqual(['black', 'black', 'black']);
+  expect(await colorsAt(scrolled, [{ x: 610, y: 310 }])).toEqual(['red']);
+});
+
+test('captures the requested tab, repeatedly, even in the background', async () => {
+  const marks = await context.newPage();
+  await marks.goto(`${siteUrl}marks`);
+  const other = await context.newPage();
+  await other.goto(siteUrl);
+  await other.bringToFront();
+
+  const tabId = await tabIdOf('marks');
+  const first = await captureImage(tabId);
+  expect(first.title).toBe('Marks');
+  expect(await colorsAt(first, CENTRES)).toEqual(['red', 'red']);
+
+  await marks.evaluate(() => {
+    document.querySelector('div')?.remove();
+  });
+  const second = await captureImage(tabId);
+  expect(await colorsAt(second, CENTRES)).toEqual(['white', 'red']);
+  expect(second.capturedAt).toBeGreaterThan(first.capturedAt);
+});
+
+test('explains why a page cannot be captured', async () => {
+  const [ownTab] = await extensionTab.evaluate(async () =>
+    (await chrome.tabs.query({ active: true })).map((tab) => tab.id ?? -1),
+  );
+  expect(await capture(ownTab ?? -1)).toMatchObject({ ok: false, reason: 'restricted' });
+  expect(await capture(99_999_999)).toMatchObject({ ok: false, reason: 'closed' });
+});
+
+test('refuses screenshot requests that come from a web page', async () => {
+  const site = await context.newPage();
+  await site.goto(siteUrl);
+  const outcome = await extensionTab.evaluate(
+    async (tabId) => {
+      const [injected] = await chrome.scripting.executeScript({
+        target: { tabId },
+        args: [tabId],
+        func: async (id: number) => {
+          const payload = { tabId: id, taskId: null };
+          const request = { channel: 'rulex', type: 'background/capture', payload };
+          try {
+            return ((await chrome.runtime.sendMessage(request)) as unknown) ?? 'no answer';
+          } catch {
+            return 'no answer';
+          }
+        },
+      });
+      return injected?.result;
+    },
+    await tabIdOf(''),
+  );
+  expect(outcome).toBe('no answer');
+});
+
+test('shows a screenshot in the panel', async () => {
+  const site = await context.newPage();
+  await site.goto(`${siteUrl}marks`);
+  await expect(extensionTab.getByTestId('page-status')).toHaveText('Marks');
+  await extensionTab.getByTestId('page-status').dispatchEvent('click');
+  await extensionTab.getByRole('button', { name: 'Take screenshot' }).dispatchEvent('click');
+  await expect(extensionTab.getByRole('img', { name: 'Screenshot of Marks' })).toBeVisible();
 });

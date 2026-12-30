@@ -26,6 +26,7 @@ function setup(first: BrowserTab | null = site) {
   const env = { tab: first, listening: true, injectable: true, notify: (): void => undefined };
   const gateway = {
     getActiveTab: vi.fn(() => Promise.resolve(env.tab)),
+    getTab: () => Promise.resolve(env.tab),
     inject: vi.fn(() => {
       if (!env.injectable) return Promise.reject(new Error('Cannot access a chrome:// URL'));
       env.listening = true;

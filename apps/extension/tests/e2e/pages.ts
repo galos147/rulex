@@ -8,7 +8,7 @@ export const SHOP_PAGE = `<!doctype html>
     .banner { position: fixed; right: 0; bottom: 0; width: 300px; height: 80px; background: white; }
     .under { position: fixed; right: 20px; bottom: 20px; }
   </style>
-  <h1>Desk <em>lamps</em></h1>
+  <h1>Desk <em>lamps</em><span style="opacity: 0">HIDDEN in heading</span></h1>
   <p>Read our <a href="/returns">returns policy</a> first.</p>
   <form>
     <label>Email <input type="email" /></label>
@@ -18,7 +18,7 @@ export const SHOP_PAGE = `<!doctype html>
     <label><input type="checkbox" checked style="opacity: 0" /> Gift wrap</label>
     <label>Colour <select><option>Blue</option><option selected>Red</option></select></label>
     <input type="hidden" name="csrf" value="csrf-value" />
-    <button disabled>Sold out</button>
+    <button disabled>Sold out<i style="visibility: hidden">HIDDEN in button</i></button>
   </form>
   <details><summary>Details</summary><p>HIDDEN until opened</p></details>
   <div style="cursor: pointer">Open card</div>
@@ -34,3 +34,15 @@ export const SHOP_PAGE = `<!doctype html>
   <div class="banner">Cookies</div>
   <button style="margin-top: 3000px">Far below</button>
 </html>`;
+
+/** Marks at known positions, for comparing a screenshot with the page. */
+export const MARKS_PAGE = `<!doctype html>
+<title>Marks</title>
+<style>
+  body { margin: 0; background: white; height: 3000px; }
+  div { position: absolute; width: 20px; height: 20px; background: rgb(255, 0, 0); }
+  input { position: absolute; left: 100px; top: 200px; width: 200px; height: 30px; }
+</style>
+<div style="left: 40px; top: 30px"></div>
+<div style="left: 600px; top: 400px"></div>
+<input name="card-number" aria-label="Card number" />`;

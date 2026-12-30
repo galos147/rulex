@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { accessibleName, controlRole } from '@/dom/accessibility';
+
+beforeAll(() => {
+  // jsdom has no layout.
+  Element.prototype.checkVisibility = () => true;
+});
 
 function target(html: string): Element {
   document.body.innerHTML = html;
@@ -47,6 +52,10 @@ describe('accessibleName', () => {
     [
       '<button data-t>  Add <span style="display:none">hidden</span>\n to cart </button>',
       'Add to cart',
+    ],
+    [
+      '<button data-t>Buy <i style="opacity:0">x</i><i style="visibility:hidden">y</i></button>',
+      'Buy',
     ],
     ['<button data-t title="Bold"></button>', 'Bold'],
     ['<a data-t href="/"><div title="upvote"></div></a>', 'upvote'],

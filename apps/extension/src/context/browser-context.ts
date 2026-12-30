@@ -1,8 +1,9 @@
 import type { PageSnapshot } from '@/dom/types';
-import { sendRequest, type Transport } from '@/messaging/client';
+import { sendRequest } from '@/messaging/client';
 import { errorMessage } from '@/messaging/errors';
-import type { RulexRequest } from '@/messaging/protocol';
+import { createRequest, type RulexRequest } from '@/messaging/protocol';
 import { createStore, type ReadableStore } from '@/store';
+import { connectToPage } from './connect';
 
 export interface BrowserTab {
   id: number;
@@ -16,6 +17,8 @@ export interface BrowserTab {
 /** The Chrome calls the context needs, so it can be tested without a browser. */
 export interface TabGateway {
   getActiveTab: () => Promise<BrowserTab | null>;
+  /** Null when the tab no longer exists. */
+  getTab: (tabId: number) => Promise<BrowserTab | null>;
   send: (tabId: number, request: RulexRequest) => Promise<unknown>;
   /** Adds the content script; rejects on pages Chrome protects. */
   inject: (tabId: number) => Promise<void>;
@@ -49,31 +52,13 @@ export function createBrowserContext(gateway: TabGateway): BrowserContext {
   let following = false;
   let recheck: ReturnType<typeof setTimeout> | undefined;
 
-  const transportTo =
-    (tabId: number): Transport =>
-    (request) =>
-      gateway.send(tabId, request);
-
   const inspect = async (): Promise<ContextState> => {
     let tab: BrowserTab | null = null;
     try {
       tab = await gateway.getActiveTab();
       if (!tab) return { status: 'restricted', tab };
 
-      let ping = await sendRequest('content/ping', transportTo(tab.id));
-      if (!ping.ok && ping.error.code === 'NO_RECEIVER') {
-        // Chrome adds the script itself once the page is ready.
-        if (tab.loading) return { status: 'loading', tab };
-        try {
-          await gateway.inject(tab.id);
-        } catch {
-          return { status: 'restricted', tab };
-        }
-        ping = await sendRequest('content/ping', transportTo(tab.id));
-      }
-      return ping.ok
-        ? { status: 'available', tab }
-        : { status: 'error', tab, message: ping.error.message };
+      return { ...(await connectToPage(gateway, tab)), tab };
     } catch (error) {
       return { status: 'error', tab, message: errorMessage(error) };
     }
@@ -123,7 +108,11 @@ export function createBrowserContext(gateway: TabGateway): BrowserContext {
       if (state.status === 'error') return { ok: false, reason: 'failed', message: state.message };
 
       const { tab } = state;
-      const reply = await sendRequest('content/read-page', transportTo(tab.id), READ_TIMEOUT_MS);
+      const reply = await sendRequest(
+        createRequest('content/read-page'),
+        (request) => gateway.send(tab.id, request),
+        READ_TIMEOUT_MS,
+      );
       const now = await gateway.getActiveTab().catch(() => null);
       if (now?.id !== tab.id || now.url !== tab.url) {
         return {

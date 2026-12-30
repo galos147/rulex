@@ -10,9 +10,9 @@ export default defineConfig({
   manifest: {
     name: 'RULEX',
     description: 'A visual browser agent that works in your side panel.',
-    minimum_chrome_version: '116',
+    minimum_chrome_version: '118',
     // Add a permission only in the phase that first uses it.
-    permissions: ['sidePanel', 'storage', 'scripting'],
+    permissions: ['sidePanel', 'storage', 'scripting', 'debugger'],
     host_permissions: ['http://*/*', 'https://*/*'],
     action: { default_title: 'Open RULEX' },
   },
