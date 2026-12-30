@@ -164,6 +164,30 @@ test('types and presses keys, but never into private fields', async () => {
   ]);
 });
 
+test('keeps references and private fields when the page script is added again', async () => {
+  const next = await ref('Next');
+  const password = await ref('Password');
+  await site.locator('[name=password]').evaluate((field) => {
+    field.setAttribute('type', 'text');
+    field.removeAttribute('name');
+    field.closest('label')?.firstChild?.replaceWith('Nickname ');
+  });
+  await panel.evaluate(
+    (id) =>
+      chrome.scripting.executeScript({
+        target: { tabId: id },
+        files: ['/content-scripts/content.js'],
+      }),
+    tabId,
+  );
+  expect(await act({ kind: 'click', target: { ref: next }, count: 1 })).toMatchObject({
+    status: 'done',
+  });
+  expect(await act({ kind: 'set_value', ref: password, value: 'x' })).toEqual(
+    failed('private field'),
+  );
+});
+
 test('fills in form fields the way the page expects', async () => {
   const set = async (name: string, value: string | boolean) =>
     act({ kind: 'set_value', ref: await ref(name), value });

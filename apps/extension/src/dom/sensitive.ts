@@ -1,4 +1,5 @@
 import { accessibleName } from './accessibility';
+import { shared } from './shared';
 import { shadowRootOf } from './text';
 
 const AUTOCOMPLETE = /^(cc-.+|one-time-code|(current|new)-password)$/;
@@ -33,7 +34,7 @@ const FRAGMENTS =
   /pass ?(word|wd|code|phrase)|pass?wort|kennwort|contraseña|mot de passe|senha|пароль|密码|密碼|パスワード|비밀번호|كلمة (ال)?(سر|مرور)|סיסמ[הא]|קוד (אימות|סודי|אבטחה)|כרטיס אשראי|מספר (ה)?כרטיס|תעודת זהות|tarjeta de crédito|carte bancaire|kreditkarte/;
 
 /** Fields that are or were password fields, even if they now show their text. */
-const passwordFields = new WeakSet<Element>();
+const passwordFields = shared('password-fields', () => new WeakSet<Element>());
 
 const SECRET_PARAMETER =
   /token|secret|passw|pwd|api_?key|^key$|^code$|_code$|^sig$|signature|session|^sid$|^auth|credential|^otp$|jwt|saml|^ticket$|verifier/i;

@@ -90,12 +90,16 @@ describe('steps with consequences', () => {
 });
 
 describe('addresses with consequences', () => {
-  it.each(['/cart/delete?id=5', '/?action=removeItem', '/buy_now', '/a?do=%6Cogout'])(
-    'recognises %s',
-    (path) => {
-      expect(addressSoundsConsequential(new URL(path, 'https://a.example'))).toBe(true);
-    },
-  );
+  it.each([
+    '/cart/delete?id=5',
+    '/?action=removeItem',
+    '/buy_now',
+    '/a?do=%6Cogout',
+    '/%64elete?x=%FF',
+    '/a?do=%2564elete',
+  ])('recognises %s', (path) => {
+    expect(addressSoundsConsequential(new URL(path, 'https://a.example'))).toBe(true);
+  });
   it.each(['/', '/lamps/desk?page=2', '/orderly', '/%E0%A4%A'])('leaves %s alone', (path) => {
     expect(addressSoundsConsequential(new URL(path, 'https://a.example'))).toBe(false);
   });
@@ -238,7 +242,27 @@ describe('action engine', () => {
       status: 'failed',
       message: expect.stringContaining('local network') as string,
     });
-    expect(open).toHaveBeenLastCalledWith(1, 'back');
+    // Going back didn't help here, so it opened an empty page.
+    expect(open).toHaveBeenNthCalledWith(2, 1, 'back');
+    expect(open).toHaveBeenLastCalledWith(1, new URL('about:blank'));
+  });
+
+  it('leaves a local page that a click led to, but works in one the user opened', async () => {
+    const { state, report, send, open, act } = setup();
+    send.mockImplementation((_tab, _method, params) => {
+      if (params?.type === 'mouseReleased') state.url = 'http://192.168.1.1/';
+      return Promise.resolve({});
+    });
+    open.mockImplementationOnce(() => {
+      state.url = 'https://shop.example/';
+      return Promise.resolve();
+    });
+    expect(await act(CLICK)).toMatchObject({ status: 'failed' });
+    expect(open).toHaveBeenCalledTimes(1);
+
+    state.url = 'http://192.168.1.1/';
+    report.host = '192.168.1.1';
+    expect(await act(CLICK, { host: '192.168.1.1' })).toMatchObject({ status: 'done' });
   });
 
   it('reports a page that does not respond', async () => {

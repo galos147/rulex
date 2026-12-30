@@ -4,6 +4,7 @@ import { createElementRefs } from '@/dom/element-refs';
 import { findPrivateAreas } from '@/dom/private-areas';
 import { readPage } from '@/dom/read-page';
 import { watchPasswordFields } from '@/dom/sensitive';
+import { shared } from '@/dom/shared';
 import { inspectTarget, setValue } from '@/dom/targets';
 import { createRouter } from '@/messaging/router';
 
@@ -16,7 +17,7 @@ export default defineContentScript({
   matchOriginAsFallback: true,
   main(ctx) {
     const stopWatching = watchPasswordFields(document);
-    const refs = createElementRefs();
+    const refs = shared('refs', createElementRefs);
     const listener = createRouter(browser.runtime.id, {
       'content/ping': () => ({ service: 'content', ready: true }),
       'content/read-page': () => readPage(refs),

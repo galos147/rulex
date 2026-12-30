@@ -1,5 +1,5 @@
 import type { ContentBlock } from '@rulex/protocol';
-import { parseAddress } from '@/actions/address';
+import { isLocalAddress, parseAddress } from '@/actions/address';
 import { hostOf, isHistoryStep } from '@/actions/engine';
 import type { ActionRequest, ActionResult, BrowserAction, Point } from '@/actions/types';
 import type { BrowserTab, PageReading, TabGateway } from '@/context/browser-context';
@@ -21,7 +21,12 @@ export interface PageTools {
   run: (tool: string, input: unknown) => Promise<ToolOutput>;
 }
 
-export type OpenPage = (options: { ask: AskUser; signal: AbortSignal }) => Promise<PageTools>;
+export type OpenPage = (options: {
+  ask: AskUser;
+  signal: AbortSignal;
+  /** The chat has earlier messages, which may hold what was read on any site. */
+  continued: boolean;
+}) => Promise<PageTools>;
 
 interface PageToolsDeps {
   tabs: Pick<TabGateway, 'getActiveTab' | 'getTab' | 'send' | 'inject'>;
@@ -35,23 +40,32 @@ const ATTEMPTS = 10;
 const RETRY_MS = 1000;
 
 export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage {
-  return async ({ ask, signal }) => {
+  return async ({ ask, signal, continued }) => {
     const permissions = createPermissions(ask);
     /** Claude's positions refer to the last image it saw. */
     let lastShot: Screenshot | null = null;
     const opened = await tabs.getActiveTab().catch(() => null);
 
+    /** A website may not lead RULEX into the local network. The user's own local page is fine. */
+    const refuseLocal = (url: string | null) => {
+      if (isLocalAddress(url) && hostOf(url) !== hostOf(opened?.url ?? null)) {
+        throw new Error('This page is on the local network, which RULEX doesn’t use.');
+      }
+    };
+
     /** Sites Claude has seen something of, which it could pass on. */
-    const readHosts = new Set<string>();
+    const readHosts = new Set<string>(continued ? ['earlier messages'] : []);
     const show = (output: ToolOutput, page: { title: string; url: string }) => {
+      refuseLocal(page.url);
       const host = hostOf(page.url);
       if (host !== null) readHosts.add(host);
       return withTab(output, opened, page);
     };
 
-    const currentTab = async (): Promise<BrowserTab> => {
+    const currentTab = async ({ leaving } = { leaving: false }): Promise<BrowserTab> => {
       const tab = opened && (await tabs.getTab(opened.id));
       if (!tab) throw new Error('The tab this chat was about is closed.');
+      if (!leaving) refuseLocal(tab.url);
       return tab;
     };
 
@@ -72,7 +86,7 @@ export function createPageTools({ tabs, capture, act }: PageToolsDeps): OpenPage
     };
 
     const perform = async (action: BrowserAction): Promise<ToolOutput> => {
-      const { id, url } = await currentTab();
+      const { id, url } = await currentTab({ leaving: action.kind === 'navigate' });
       const host = hostOf(url);
       if (action.kind === 'navigate' && !isHistoryStep(action.to)) {
         await permissions.requireAddress(parseAddress(action.to), host, readHosts);

@@ -85,7 +85,7 @@ export function createClaudeService(deps: {
 
     reply: async (history, { signal, onText, onActivity, onQuestion }) => {
       // Decided now: the user may switch tabs while Claude is thinking.
-      const page = await openPage({ ask: onQuestion, signal });
+      const page = await openPage({ ask: onQuestion, signal, continued: history.length > 1 });
       const messages = history.map(toAgentMessage);
       let reply = '';
       const write = (chunk: string) => {

@@ -44,12 +44,19 @@ export function soundsConsequential(role: string, name: string): boolean {
 
 /** Some sites act as soon as an address is opened, such as "/cart/delete?id=5". */
 export function addressSoundsConsequential({ pathname, search, hash }: URL): boolean {
-  let text = pathname + search + hash;
-  try {
-    text = decodeURIComponent(text);
-  } catch {
-    // Not valid encoding; the raw text still shows plain words.
-  }
+  // Twice, because some sites decode twice.
+  const text = decodeLoosely(decodeLoosely(pathname + search + hash));
   const words = text.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[^\p{L}\d]+/gu, ' ');
   return soundsConsequential('address', words);
+}
+
+/** Decodes everything it can, so one broken character can't hide the words around it. */
+function decodeLoosely(text: string): string {
+  return text.replace(/(?:%[\da-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run.replace(/%(..)/g, (_match, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+    }
+  });
 }

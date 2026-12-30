@@ -185,6 +185,20 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
     }
   };
 
+  /** True when the step ended on a local page other than one the user had open already. */
+  const ledToLocalPage = ({ url }: BrowserTab, { host }: ActionRequest) =>
+    isLocalAddress(url) && hostOf(url) !== host;
+
+  const leave = async (request: ActionRequest) => {
+    try {
+      await deps.open(request.tabId, 'back');
+      if (!ledToLocalPage(await settle(request.tabId), request)) return;
+    } catch {
+      // There is nothing to go back to.
+    }
+    await deps.open(request.tabId, new URL('about:blank'));
+  };
+
   const run = async (request: ActionRequest): Promise<ActionResult> => {
     const stopWatching = deps.watchNewTabs(request.tabId);
     try {
@@ -198,12 +212,9 @@ export function createActionEngine(deps: ActionDeps): ActionEngine {
       if (typeof outcome !== 'string') return outcome;
 
       const after = await settle(request.tabId);
-      if (request.action.kind === 'navigate' && isLocalAddress(after.url)) {
-        // Claude could read the page otherwise.
-        await deps
-          .open(request.tabId, 'back')
-          .catch(() => deps.open(request.tabId, new URL('about:blank')));
-        return failed('The address led to the local network, so RULEX left it again.');
+      if (ledToLocalPage(after, request)) {
+        await leave(request);
+        return failed('This led to the local network, so RULEX left that page again.');
       }
       const newTabs = stopWatching();
       const notes = [outcome];
